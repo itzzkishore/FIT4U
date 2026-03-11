@@ -24,6 +24,7 @@ export function Sidebar() {
 
     const routes = [
         { label: "New Chat", icon: MessageSquarePlus, href: "/", color: "text-primary" },
+        { label: "Onboarding", icon: User, href: "/onboarding", color: "text-zinc-500" },
         { label: "Profile", icon: User, href: "/profile", color: "text-zinc-500" },
         { label: "Workout Plans", icon: Activity, href: "/workouts", color: "text-zinc-500" },
         { label: "Progress Tracker", icon: LineChart, href: "/progress", color: "text-zinc-500" },
@@ -75,7 +76,7 @@ export function Sidebar() {
                 })}
             </div>
 
-            {/* Bottom Actions (Theme Toggle for now, User later) */}
+            {/* Bottom Actions */}
             <div className="mt-auto pt-4 border-t border-border">
                 <button
                     onClick={() => setTheme(theme === "dark" ? "light" : "dark")}

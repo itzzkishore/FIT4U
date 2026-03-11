@@ -10,7 +10,7 @@ export default function Home() {
 
   return (
     <div className="flex h-[100dvh] overflow-hidden bg-background">
-      {/* Desktop Sidebar Sidebar - Hidden on extreme mobile for now, can add hamburger later */}
+      {/* Desktop Sidebar */}
       <div className="hidden md:flex h-full">
         <Sidebar />
       </div>
