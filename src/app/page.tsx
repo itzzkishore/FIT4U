@@ -6,7 +6,9 @@ import { ChatArea } from "@/components/chat-area";
 import { BottomInput } from "@/components/bottom-input";
 
 export default function Home() {
-  const { messages, input, handleInputChange, handleSubmit, isLoading, stop } = useChat();
+  const { messages, input, handleInputChange, handleSubmit, isLoading, stop, append } = useChat({
+    streamProtocol: "text"
+  });
 
   return (
     <div className="flex h-[100dvh] overflow-hidden bg-background">
@@ -17,7 +19,7 @@ export default function Home() {
 
       {/* Main Chat Content Area */}
       <main className="flex flex-col flex-1 h-full w-full relative">
-        <ChatArea messages={messages} isLoading={isLoading} />
+        <ChatArea messages={messages} isLoading={isLoading} append={append} />
         <BottomInput
           input={input}
           handleInputChange={handleInputChange}

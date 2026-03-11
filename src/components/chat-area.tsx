@@ -3,15 +3,16 @@
 import * as React from "react";
 import { useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { User, Dumbbell } from "lucide-react";
+import { User, Dumbbell, Activity, Lightbulb, LineChart } from "lucide-react";
 import { type Message } from "@ai-sdk/react";
 
 interface ChatAreaProps {
     messages: Message[];
     isLoading: boolean;
+    append?: (message: { role: "user"; content: string }) => void;
 }
 
-export function ChatArea({ messages, isLoading }: ChatAreaProps) {
+export function ChatArea({ messages, isLoading, append }: ChatAreaProps) {
     const scrollRef = useRef<HTMLDivElement>(null);
 
     // Auto-scroll to bottom
@@ -31,17 +32,40 @@ export function ChatArea({ messages, isLoading }: ChatAreaProps) {
                     <motion.div
                         initial={{ opacity: 0, y: 20 }}
                         animate={{ opacity: 1, y: 0 }}
-                        className="flex flex-col items-center justify-center h-full text-center space-y-6 max-w-lg mx-auto"
+                        className="flex flex-col items-center justify-center h-full text-center space-y-6 max-w-2xl mx-auto px-4 mt-8"
                     >
-                        <div className="w-20 h-20 bg-primary/20 rounded-3xl flex items-center justify-center animate-float shadow-lg shadow-primary/20">
-                            <Dumbbell className="w-10 h-10 text-primary" />
+                        <div className="w-24 h-24 bg-primary/20 rounded-3xl flex items-center justify-center animate-float shadow-lg shadow-primary/20 border border-primary/30">
+                            <Dumbbell className="w-12 h-12 text-primary" />
                         </div>
-                        <h2 className="text-3xl font-bold bg-gradient-to-br from-primary to-accent text-transparent bg-clip-text">
+                        <h2 className="text-4xl md:text-5xl font-bold bg-gradient-to-br from-primary to-accent text-transparent bg-clip-text">
                             Welcome to FIT4U
                         </h2>
-                        <p className="text-muted-foreground text-lg">
-                            I am your AI Personal Trainer. Ask me to generate a workout plan, explain an exercise, or track your fitness goals.
+                        <p className="text-muted-foreground text-lg md:text-xl max-w-lg">
+                            Your personalized AI Fitness Coach. Start by choosing a quick action below or type a message.
                         </p>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 w-full mt-8">
+                            {[
+                                { title: "Create Workout", desc: "Generate a 3-day split push/pull/legs plan", icon: Activity },
+                                { title: "Nutrition Advice", desc: "What's a good post-workout meal?", icon: Lightbulb },
+                                { title: "Track Progress", desc: "How do I measure muscle growth effectively?", icon: LineChart },
+                                { title: "Form Check", desc: "Explain the proper form for a barbell squat", icon: Dumbbell },
+                            ].map((suggestion, i) => (
+                                <motion.button
+                                    key={i}
+                                    initial={{ opacity: 0, y: 10 }}
+                                    animate={{ opacity: 1, y: 0 }}
+                                    transition={{ delay: i * 0.1 }}
+                                    onClick={() => append && append({ role: "user", content: suggestion.desc })}
+                                    className="flex flex-col items-start p-5 rounded-2xl bg-secondary/50 border border-border hover:border-primary/50 hover:bg-secondary transition-all text-left group"
+                                >
+                                    <span className="font-semibold text-foreground flex items-center group-hover:text-primary transition-colors">
+                                        <suggestion.icon className="w-5 h-5 mr-3 text-primary" />
+                                        {suggestion.title}
+                                    </span>
+                                    <span className="block text-sm text-muted-foreground mt-2">{suggestion.desc}</span>
+                                </motion.button>
+                            ))}
+                        </div>
                     </motion.div>
                 )}
 

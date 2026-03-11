@@ -101,33 +101,33 @@
 
 @layer base {
   :root {
-    --background: 0 0% 100%;
-    --foreground: 222.2 84% 4.9%;
+    --background: 210 40% 98%; /* Very light cool gray */
+    --foreground: 222.2 47.4% 11.2%;
 
-    --card: 0 0% 100%;
-    --card-foreground: 222.2 84% 4.9%;
+    --card: 0 0% 100%; /* Pure white cards */
+    --card-foreground: 222.2 47.4% 11.2%;
 
     --popover: 0 0% 100%;
-    --popover-foreground: 222.2 84% 4.9%;
+    --popover-foreground: 222.2 47.4% 11.2%;
 
     --primary: 217.2 91.2% 59.8%; /* Electric Blue */
     --primary-foreground: 210 40% 98%;
 
-    --secondary: 210 40% 96.1%;
+    --secondary: 214.3 31.8% 91.4%; /* Slightly darker cool gray for UI elements */
     --secondary-foreground: 222.2 47.4% 11.2%;
 
     --accent: 142.1 76.2% 36.3%; /* Neon Green Tone */
     --accent-foreground: 355.7 100% 97.3%;
 
-    --muted: 210 40% 96.1%;
+    --muted: 214.3 31.8% 91.4%;
     --muted-foreground: 215.4 16.3% 46.9%;
 
     --destructive: 0 84.2% 60.2%;
     --destructive-foreground: 210 40% 98%;
 
-    --border: 214.3 31.8% 91.4%;
-    --input: 214.3 31.8% 91.4%;
-    --ring: 222.2 84% 4.9%;
+    --border: 214.3 31.8% 85%; /* Cooler, darker border for contrast */
+    --input: 214.3 31.8% 85%;
+    --ring: 217.2 91.2% 59.8%;
 
     --radius: 1rem;
   }
@@ -161,9 +161,7 @@
     --input: 217.2 32.6% 17.5%;
     --ring: 212.7 26.8% 83.9%;
   }
-}
 
-@layer base {
   * {
     @apply border-border;
   }
