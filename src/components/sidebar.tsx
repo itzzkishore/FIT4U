@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion } from "framer-motion";
 import { useTheme } from "next-themes";
+import { signIn, signOut, useSession } from "next-auth/react";
 import { cn } from "@/lib/utils";
 import {
     MessageSquarePlus,
@@ -15,12 +16,15 @@ import {
     Settings,
     Moon,
     Sun,
-    Dumbbell
+    Dumbbell,
+    LogOut,
+    LogIn
 } from "lucide-react";
 
 export function Sidebar() {
     const pathname = usePathname();
     const { theme, setTheme } = useTheme();
+    const { data: session, status } = useSession();
     const [mounted, setMounted] = React.useState(false);
 
     React.useEffect(() => {
@@ -30,7 +34,6 @@ export function Sidebar() {
     const routes = [
         { label: "New Chat", icon: MessageSquarePlus, href: "/", color: "text-primary" },
         { label: "Onboarding", icon: User, href: "/onboarding", color: "text-zinc-500" },
-        { label: "Profile", icon: User, href: "/profile", color: "text-zinc-500" },
         { label: "Workout Plans", icon: Activity, href: "/workouts", color: "text-zinc-500" },
         { label: "Progress Tracker", icon: LineChart, href: "/progress", color: "text-zinc-500" },
         { label: "Fitness Tips", icon: Lightbulb, href: "/tips", color: "text-accent" },
@@ -82,7 +85,43 @@ export function Sidebar() {
             </div>
 
             {/* Bottom Actions */}
-            <div className="mt-auto pt-4 border-t border-border">
+            <div className="mt-auto pt-4 border-t border-border space-y-2">
+                
+                {/* Auth Section */}
+                {status === "loading" ? (
+                    <div className="p-3 text-sm text-muted-foreground animate-pulse">Loading auth...</div>
+                ) : session?.user ? (
+                    <div className="flex items-center justify-between p-2 rounded-xl bg-secondary/30 border border-border">
+                        <div className="flex items-center space-x-3 overflow-hidden">
+                            {session.user.image ? (
+                                <img src={session.user.image} alt="Avatar" className="w-8 h-8 rounded-full border border-border" />
+                            ) : (
+                                <div className="w-8 h-8 rounded-full bg-primary/20 flex items-center justify-center text-primary font-bold">
+                                    {session.user.name?.[0] || "U"}
+                                </div>
+                            )}
+                            <div className="flex flex-col truncate">
+                                <span className="text-sm font-semibold truncate">{session.user.name}</span>
+                                <span className="text-xs text-muted-foreground truncate">{session.user.email}</span>
+                            </div>
+                        </div>
+                        <button 
+                            onClick={() => signOut()} 
+                            className="p-2 text-muted-foreground hover:text-destructive transition-colors ml-1"
+                            title="Sign Out"
+                        >
+                            <LogOut className="w-4 h-4" />
+                        </button>
+                    </div>
+                ) : (
+                    <button
+                        onClick={() => signIn("google")}
+                        className="flex items-center w-full justify-start p-3 rounded-xl transition-colors bg-primary/10 text-primary hover:bg-primary/20 font-medium"
+                    >
+                        <LogIn className="w-5 h-5 mr-3" /> Sign in with Google
+                    </button>
+                )}
+
                 {mounted && (
                     <button
                         onClick={() => setTheme(theme === "dark" ? "light" : "dark")}

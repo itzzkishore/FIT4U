@@ -1,70 +1,104 @@
 import { google } from "@ai-sdk/google";
 import { generateObject } from "ai";
 import { z } from "zod";
+import { auth } from "@/auth";
+import { createClient } from "@supabase/supabase-js";
 
-export const maxDuration = 45; // Workouts may take longer to compute
+// Initialize Supabase admin client (Server-Only)
+const supabase = createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.SUPABASE_SERVICE_ROLE_KEY!
+);
 
-const WORKOUT_PROMPT = `You are a world-class personal trainer an automated workout generation engine. 
-Based on the provided user profile, goals, and available equipment, you MUST generate a realistic, effective weekly workout itinerary.
+export const maxDuration = 60; // Object generation can take longer than streaming
 
-Be extremely specific with exercise names, sets, reps, and rest periods. Ensure the volume and intensity match their exact fitness level (Beginner, Intermediate, Advanced).
-
-If the user represents they have limited equipment (e.g., bodyweight only, or just dumbbells), your exercises MUST ONLY utilize what they have.
-
-Output a highly structured, valid JSON response.`;
+// Zod schema defining the exact JSON structure we demand from the AI
+const WorkoutPlanSchema = z.object({
+    planName: z.string().describe("A catchy, motivating name for this routine"),
+    estimatedDurationMins: z.number().describe("Total estimated minutes per session"),
+    difficulty: z.enum(["Beginner", "Intermediate", "Advanced"]),
+    days: z.array(z.object({
+        dayNumber: z.number(),
+        focus: z.string().describe("E.g., Upper Body, Leg Day, Active Recovery"),
+        warmup: z.array(z.string()).describe("A few quick warmup movements"),
+        exercises: z.array(z.object({
+            name: z.string(),
+            sets: z.number(),
+            reps: z.string().describe("E.g., '10-12', 'AMRAP', or '60s'"),
+            restSeconds: z.number(),
+            notes: z.string().optional().describe("Form cues or substitutions. Keep it short."),
+        })),
+        cooldown: z.array(z.string()).describe("Cooldown stretches"),
+    }))
+});
 
 export async function POST(req: Request) {
     try {
-        const { profile } = await req.json();
+        const { requestNotes } = await req.json();
+        const session = await auth();
 
-        // 1. Convert profile data into a string prompt for Gemini
-        const userPrompt = `Generate a workout plan for the following user:
-      Name: ${profile.name || "User"}
-      Fitness Level: ${profile.fitness_level || "Beginner"}
-      Goals: ${profile.goals?.join(", ") || "General Fitness"}
-      Days Available: ${profile.workout_days || 3} days per week
-      Duration per session: ${profile.workout_duration || 45} minutes
-      Available Equipment: ${profile.available_equipment?.join(", ") || "None (Bodyweight)"}
-      Injuries/Conditions: ${profile.injuries || "None"}
-      `;
+        if (!session?.user?.id) {
+            return Response.json({ error: "Unauthorized: No session found." }, { status: 401 });
+        }
 
-        // 2. Generate exactly matching JSON structure using Zod Schema Tooling
-        const result = await generateObject({
-            model: google("gemini-1.5-pro-latest"),
-            system: WORKOUT_PROMPT,
-            prompt: userPrompt,
-            schema: z.object({
-                title: z.string().describe("A motivational name for this overall routine (e.g. 'Advanced Hypertrophy Split')"),
-                duration: z.string().describe("How long this plan should be followed before switching (e.g. '4 Weeks')"),
-                daysPerWeek: z.number().describe("Exactly matching the user's available days"),
-                days: z.array(
-                    z.object({
-                        day: z.number().describe("Day number (e.g., 1, 2, 3)"),
-                        name: z.string().describe("Focus of the day (e.g. 'Upper Body Power', 'Active Recovery')"),
-                        focus: z.string().describe("Targeted muscle groups or goal"),
-                        duration: z.string().describe("Estimated completion time (e.g., '60 min')"),
-                        exercises: z.array(
-                            z.object({
-                                name: z.string().describe("Exact exercise name"),
-                                sets: z.number().describe("Number of working sets"),
-                                reps: z.string().describe("Rep range (e.g., '8-10')"),
-                                rest: z.string().describe("Rest period between sets (e.g., '90 sec')"),
-                                notes: z.string().describe("Important form cues or intensity notes")
-                            })
-                        ).describe("Array of exercises. Can be empty IF it is a strictly scheduled rest day.")
-                    })
-                ).describe("An array where each item is a day in the training week.")
-            }),
-            temperature: 0.2, // Low temperature for highly deterministic JSON structures
+        // 1. Fetch User Profile
+        const { data: profile } = await supabase
+            .from("user_profiles")
+            .select("*")
+            .eq("user_id", session.user.id)
+            .single();
+
+        if (!profile) {
+            return Response.json({ error: "Profile not found. Please complete onboarding first." }, { status: 404 });
+        }
+
+        // 2. Build explicit Generation Prompt
+        const generationPrompt = `
+You are an elite personal trainer building a concrete, structured workout plan.
+The user is ${session.user.name || "the user"}. 
+
+**USER METRICS:**
+Age: ${profile.age} | Weight: ${profile.weight}kg | Height: ${profile.height}cm
+Fitness Level: ${profile.fitness_level}
+Goals: ${profile.goals?.join(", ")}
+Available Equipment: ${profile.available_equipment?.join(", ")}
+Injuries/Medical: ${profile.injuries || "None"}
+Requested Days Per Week: ${profile.workout_days}
+
+**SPECIFIC REQUEST:** 
+${requestNotes || "Build a general program based on their profile."}
+
+Generate a hyper-customized, safe, and highly effective workout schedule matching exactly these days and equipment limits.
+`;
+
+        // 3. Generate Structured JSON Object via Gemini
+        const { object } = await generateObject({
+            model: google("gemini-2.5-flash"), // Switched to Flash to bypass Pro strict rate limits
+            schema: WorkoutPlanSchema,
+            prompt: generationPrompt,
         });
 
-        // 3. Return the exact JSON structure to the frontend
-        return Response.json(result.object);
+        // 4. Save to Database
+        const { error: dbError } = await supabase
+            .from("workout_plans")
+            .insert({
+                user_id: session.user.id,
+                plan_content: object
+            });
 
-    } catch (error) {
-        console.error("Workout Generation API Error:", error);
+        if (dbError) {
+            console.error("Failed to save plan to DB:", dbError);
+            return Response.json({ error: `Generation succeeded, but Database Insert failed: ${dbError.message}` }, { status: 500 });
+        }
+
+        // 5. Return Success
+        return Response.json({ success: true, plan: object });
+
+    } catch (error: any) {
+        // This catches AI SDK Zod parsing errors and Gemini connection drops
+        console.error("Workout Generation Error:", error);
         return Response.json(
-            { error: "Failed to generate workout plan." },
+            { error: `AI Generation Error: ${error.message || error.toString()}` },
             { status: 500 }
         );
     }

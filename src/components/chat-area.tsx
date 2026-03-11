@@ -1,10 +1,11 @@
 "use client";
 
 import * as React from "react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { User, Dumbbell, Activity, Lightbulb, LineChart } from "lucide-react";
+import { User, Dumbbell, Activity, Lightbulb, LineChart, Loader2, AlertTriangle } from "lucide-react";
 import { type Message } from "@ai-sdk/react";
+import { useRouter } from "next/navigation";
 
 interface ChatAreaProps {
     messages: Message[];
@@ -14,6 +15,9 @@ interface ChatAreaProps {
 
 export function ChatArea({ messages, isLoading, append }: ChatAreaProps) {
     const scrollRef = useRef<HTMLDivElement>(null);
+    const router = useRouter();
+    const [isGenerating, setIsGenerating] = useState(false);
+    const [generationError, setGenerationError] = useState<string | null>(null);
 
     // Auto-scroll to bottom
     useEffect(() => {
@@ -24,6 +28,33 @@ export function ChatArea({ messages, isLoading, append }: ChatAreaProps) {
             });
         }
     }, [messages, isLoading]);
+
+    const handleGenerateWorkout = async () => {
+        setIsGenerating(true);
+        setGenerationError(null);
+        
+        try {
+            const res = await fetch("/api/workout", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ requestNotes: "Build me a new standard plan based on my profile." })
+            });
+
+            const data = await res.json();
+
+            if (res.ok) {
+                router.push("/workouts");
+            } else {
+                console.error("Failed to generate workout", data);
+                setGenerationError(data.error || "Unknown server error");
+                setIsGenerating(false);
+            }
+        } catch (error: any) {
+            console.error("Error calling workout generation", error);
+            setGenerationError(error.message || "Network request failed");
+            setIsGenerating(false);
+        }
+    };
 
     return (
         <div className="flex-1 overflow-y-auto px-4 py-6 md:px-8 space-y-6" ref={scrollRef}>
@@ -43,29 +74,62 @@ export function ChatArea({ messages, isLoading, append }: ChatAreaProps) {
                         <p className="text-muted-foreground text-lg md:text-xl max-w-lg">
                             Your personalized AI Fitness Coach. Start by choosing a quick action below or type a message.
                         </p>
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 w-full mt-8">
-                            {[
-                                { title: "Create Workout", desc: "Generate a 3-day split push/pull/legs plan", icon: Activity },
-                                { title: "Nutrition Advice", desc: "What's a good post-workout meal?", icon: Lightbulb },
-                                { title: "Track Progress", desc: "How do I measure muscle growth effectively?", icon: LineChart },
-                                { title: "Form Check", desc: "Explain the proper form for a barbell squat", icon: Dumbbell },
-                            ].map((suggestion, i) => (
+                        
+                        {generationError && (
+                            <div className="w-full bg-destructive/10 border border-destructive/30 rounded-xl p-4 text-left flex items-start gap-4 animate-in fade-in slide-in-from-top-4">
+                                <AlertTriangle className="w-6 h-6 text-destructive flex-shrink-0 mt-0.5" />
+                                <div>
+                                    <h4 className="text-destructive font-bold">Failed to Generate Plan</h4>
+                                    <p className="text-destructive/80 text-sm mt-1">{generationError}</p>
+                                </div>
+                            </div>
+                        )}
+                        
+                        {isGenerating ? (
+                             <div className="flex flex-col items-center justify-center p-8 mt-8 bg-secondary/30 rounded-3xl w-full border border-primary/20">
+                                <Loader2 className="w-10 h-10 text-primary animate-spin mb-4" />
+                                <h3 className="text-xl font-bold text-foreground">Drafting your perfect plan...</h3>
+                                <p className="text-sm text-muted-foreground mt-2">This utilizes advanced AI and physical modeling. It may take up to 30 seconds.</p>
+                             </div>
+                        ) : (
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 w-full mt-8">
                                 <motion.button
-                                    key={i}
                                     initial={{ opacity: 0, y: 10 }}
                                     animate={{ opacity: 1, y: 0 }}
-                                    transition={{ delay: i * 0.1 }}
-                                    onClick={() => append && append({ role: "user", content: suggestion.desc })}
-                                    className="flex flex-col items-start p-5 rounded-2xl bg-secondary/50 border border-border hover:border-primary/50 hover:bg-secondary transition-all text-left group"
+                                    transition={{ delay: 0 }}
+                                    onClick={handleGenerateWorkout}
+                                    className="flex flex-col items-start p-5 rounded-2xl bg-primary/10 border border-primary/30 hover:border-primary hover:bg-primary/20 transition-all text-left group relative overflow-hidden"
                                 >
-                                    <span className="font-semibold text-foreground flex items-center group-hover:text-primary transition-colors">
-                                        <suggestion.icon className="w-5 h-5 mr-3 text-primary" />
-                                        {suggestion.title}
+                                    <div className="absolute inset-0 bg-gradient-to-r from-primary/0 via-primary/5 to-primary/0 translate-x-[-100%] group-hover:translate-x-[100%] transition-transform duration-1000" />
+                                    <span className="font-bold text-primary flex items-center text-lg">
+                                        <Activity className="w-5 h-5 mr-3" />
+                                        Auto-Generate Plan
                                     </span>
-                                    <span className="block text-sm text-muted-foreground mt-2">{suggestion.desc}</span>
+                                    <span className="block text-sm text-muted-foreground mt-2 leading-relaxed">Instantly design a structured weekly schedule perfectly mapped to your body and goals.</span>
                                 </motion.button>
-                            ))}
-                        </div>
+
+                                {[
+                                    { title: "Nutrition Advice", desc: "What's a good post-workout meal?", icon: Lightbulb },
+                                    { title: "Track Progress", desc: "How do I measure muscle growth effectively?", icon: LineChart },
+                                    { title: "Form Check", desc: "Explain the proper form for a barbell squat", icon: Dumbbell },
+                                ].map((suggestion, i) => (
+                                    <motion.button
+                                        key={i}
+                                        initial={{ opacity: 0, y: 10 }}
+                                        animate={{ opacity: 1, y: 0 }}
+                                        transition={{ delay: (i + 1) * 0.1 }}
+                                        onClick={() => append && append({ role: "user", content: suggestion.desc })}
+                                        className="flex flex-col items-start p-5 rounded-2xl bg-secondary/50 border border-border hover:border-primary/50 hover:bg-secondary transition-all text-left group"
+                                    >
+                                        <span className="font-semibold text-foreground flex items-center group-hover:text-primary transition-colors">
+                                            <suggestion.icon className="w-5 h-5 mr-3 text-primary" />
+                                            {suggestion.title}
+                                        </span>
+                                        <span className="block text-sm text-muted-foreground mt-2">{suggestion.desc}</span>
+                                    </motion.button>
+                                ))}
+                            </div>
+                        )}
                     </motion.div>
                 )}
 

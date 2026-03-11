@@ -8,6 +8,8 @@ import { Dumbbell, ArrowRight, UserCircle, Activity } from "lucide-react";
 export default function OnboardingPage() {
     const router = useRouter();
     const [step, setStep] = useState(1);
+    const [isSubmitting, setIsSubmitting] = useState(false);
+    const [errorMsg, setErrorMsg] = useState("");
     const [formData, setFormData] = useState({
         name: "",
         age: "",
@@ -37,9 +39,31 @@ export default function OnboardingPage() {
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
-        // In a real app, send this to /api/profile
-        console.log("Submitting Profile:", formData);
-        router.push("/");
+        
+        if (step < 4) {
+            handleNext();
+            return;
+        }
+
+        setIsSubmitting(true);
+        setErrorMsg("");
+
+        try {
+            // Import and call the server action dynamically
+            const { saveUserProfile } = await import('@/app/actions/profile');
+            const result = await saveUserProfile(formData);
+
+            if (result?.error) {
+                setErrorMsg(result.error);
+                setIsSubmitting(false);
+            } else {
+                router.push("/");
+            }
+        } catch (err) {
+            console.error("Submission failed", err);
+            setErrorMsg("Failed to reach server. Are you logged in?");
+            setIsSubmitting(false);
+        }
     };
 
     return (
@@ -122,6 +146,7 @@ export default function OnboardingPage() {
                                         <label className="block text-sm font-medium mb-2 text-muted-foreground">Gender</label>
                                         <select
                                             value={formData.gender}
+                                            required
                                             onChange={(e) => setFormData({ ...formData, gender: e.target.value })}
                                             className="w-full bg-secondary text-foreground p-4 rounded-xl border border-border focus:ring-2 focus:ring-primary focus:border-transparent outline-none transition-all appearance-none"
                                         >
@@ -241,6 +266,12 @@ export default function OnboardingPage() {
                             </div>
                         )}
 
+                        {errorMsg && (
+                            <div className="p-4 bg-destructive/10 text-destructive border border-destructive/20 rounded-xl text-sm font-medium">
+                                {errorMsg}
+                            </div>
+                        )}
+
                         {/* Navigation Buttons */}
                         <div className="flex justify-between pt-8 border-t border-border mt-8">
                             {step > 1 ? (
@@ -248,6 +279,7 @@ export default function OnboardingPage() {
                                     type="button"
                                     onClick={handleBack}
                                     className="px-6 py-3 rounded-xl font-medium text-foreground bg-secondary hover:bg-secondary/80 transition-colors"
+                                    disabled={isSubmitting}
                                 >
                                     Back
                                 </button>
@@ -266,9 +298,10 @@ export default function OnboardingPage() {
                             ) : (
                                 <button
                                     type="submit"
-                                    className="px-8 py-3 rounded-xl font-medium text-primary-foreground bg-gradient-to-r from-primary to-accent hover:opacity-90 transition-opacity flex items-center shadow-lg shadow-primary/25"
+                                    disabled={isSubmitting}
+                                    className="px-8 py-3 rounded-xl font-medium text-primary-foreground bg-gradient-to-r from-primary to-accent hover:opacity-90 transition-opacity flex items-center shadow-lg shadow-primary/25 disabled:opacity-50"
                                 >
-                                    Complete Profile
+                                    {isSubmitting ? "Saving Profile..." : "Complete Profile"}
                                 </button>
                             )}
                         </div>
