@@ -63,18 +63,32 @@ export default function WorkoutsPage() {
                 <Sidebar />
             </div>
 
-            <main className="flex-1 overflow-y-auto px-4 py-8 md:px-12 lg:px-24">
+            <main className="flex-1 overflow-y-auto px-4 py-8 pb-24 md:px-12 lg:px-24 md:pb-12">
                 {isLoading ? (
-                    // LOADING STATE
-                    <div className="h-full flex flex-col items-center justify-center space-y-6">
-                        <motion.div
-                            animate={{ rotate: 360 }}
-                            transition={{ repeat: Infinity, duration: 2, ease: "linear" }}
-                            className="p-4 bg-primary/10 rounded-full"
-                        >
-                            <Dumbbell className="w-12 h-12 text-primary" />
-                        </motion.div>
-                        <h2 className="text-2xl font-bold animate-pulse text-muted-foreground">Loading your custom plan...</h2>
+                    // LOADING STATE SKELETON
+                    <div className="max-w-4xl mx-auto space-y-8 animate-pulse mt-4">
+                        <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
+                            <div className="flex flex-col">
+                                <div className="flex items-center space-x-4 mb-4">
+                                    <div className="w-12 h-12 bg-secondary rounded-xl"></div>
+                                    <div className="h-10 bg-secondary rounded-xl w-64"></div>
+                                </div>
+                                <div className="h-6 bg-secondary rounded-lg w-48"></div>
+                            </div>
+                            <div className="flex gap-4">
+                                <div className="h-10 w-32 bg-secondary rounded-xl border border-border"></div>
+                                <div className="h-10 w-32 bg-secondary rounded-xl border border-border"></div>
+                            </div>
+                        </div>
+
+                        <div className="h-px bg-border w-full my-8" />
+
+                        {/* Days Accordion Skeletons */}
+                        <div className="space-y-6">
+                            {[1, 2, 3].map((i) => (
+                                <div key={i} className="w-full h-24 bg-card rounded-2xl border border-border"></div>
+                            ))}
+                        </div>
                     </div>
                 ) : error ? (
                     // ERROR STATE

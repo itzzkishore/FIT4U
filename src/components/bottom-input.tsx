@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { Send, Mic, Square } from "lucide-react";
 
 interface BottomInputProps {
@@ -14,6 +14,14 @@ interface BottomInputProps {
 
 export function BottomInput({ input, handleInputChange, handleSubmit, isLoading, stop }: BottomInputProps) {
     const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+    // Dynamically adjust textarea height based on content
+    useEffect(() => {
+        if (textareaRef.current) {
+            textareaRef.current.style.height = "auto";
+            textareaRef.current.style.height = `${Math.min(textareaRef.current.scrollHeight, 200)}px`;
+        }
+    }, [input]);
 
     // Auto-resize textarea
     const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -28,7 +36,7 @@ export function BottomInput({ input, handleInputChange, handleSubmit, isLoading,
     };
 
     return (
-        <div className="px-4 py-4 md:px-8 border-t border-border bg-background/80 backdrop-blur-md sticky bottom-0 z-10 w-full">
+        <div className="px-4 py-4 md:px-8 border-t border-border bg-background/80 backdrop-blur-md sticky bottom-[64px] md:bottom-0 z-10 w-full">
             <div className="max-w-4xl mx-auto">
                 <form
                     onSubmit={handleSubmit}

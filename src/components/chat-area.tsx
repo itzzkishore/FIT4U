@@ -6,6 +6,8 @@ import { motion, AnimatePresence } from "framer-motion";
 import { User, Dumbbell, Activity, Lightbulb, LineChart, Loader2, AlertTriangle } from "lucide-react";
 import { type Message } from "@ai-sdk/react";
 import { useRouter } from "next/navigation";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 
 interface ChatAreaProps {
     messages: Message[];
@@ -158,12 +160,18 @@ export function ChatArea({ messages, isLoading, append }: ChatAreaProps) {
 
                             {/* Message Bubble */}
                             <div
-                                className={`py-3 px-5 rounded-2xl shadow-sm leading-relaxed whitespace-pre-wrap ${message.role === "user"
+                                className={`py-3 px-5 rounded-2xl shadow-sm leading-relaxed overflow-hidden ${message.role === "user"
                                     ? "bg-secondary text-foreground rounded-tr-sm"
-                                    : "bg-card border border-border text-card-foreground rounded-tl-sm"
+                                    : "bg-card border border-border text-card-foreground rounded-tl-sm prose prose-sm md:prose-base dark:prose-invert prose-p:leading-relaxed prose-pre:bg-secondary prose-pre:border prose-pre:border-border max-w-none"
                                     }`}
                             >
-                                {message.content}
+                                {message.role === "user" ? (
+                                    <div className="whitespace-pre-wrap">{message.content}</div>
+                                ) : (
+                                    <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                                        {message.content}
+                                    </ReactMarkdown>
+                                )}
                             </div>
                         </div>
                     </motion.div>

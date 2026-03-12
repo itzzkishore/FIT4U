@@ -1,22 +1,32 @@
 -- FIT4U Database Initialization Script
--- Run this in the Supabase SQL Editor to create the required tables for NextAuth and the FIT4U app.
+-- Run this in the Supabase SQL Editor to clean and recreate tables.
+-- THIS WILL WIPE EXISTING DATA.
 
--- 1. Create the dedicated schema for NextAuth
+-- 1. DROP EVERYTHING cleanly to avoid constraint errors
+DROP TABLE IF EXISTS public.progress_logs CASCADE;
+DROP TABLE IF EXISTS public.workout_plans CASCADE;
+DROP TABLE IF EXISTS public.user_profiles CASCADE;
+
+DROP TABLE IF EXISTS next_auth.accounts CASCADE;
+DROP TABLE IF EXISTS next_auth.sessions CASCADE;
+DROP TABLE IF EXISTS next_auth.users CASCADE;
+DROP TABLE IF EXISTS next_auth.verification_tokens CASCADE;
+
+-- 2. Create the dedicated schema for NextAuth
 CREATE SCHEMA IF NOT EXISTS next_auth;
 
--- 2. NextAuth Schema Tables
-CREATE TABLE IF NOT EXISTS next_auth.users (
+-- 3. NextAuth Schema Tables (Strict Supabase Adapter Format)
+CREATE TABLE next_auth.users (
   id uuid not null default gen_random_uuid(),
   name text,
-  email text,
+  email text unique, -- EXACT FIX: Email must be unique for OAuth
   "emailVerified" timestamp with time zone,
   image text,
   primary key (id)
 );
 
-CREATE TABLE IF NOT EXISTS next_auth.accounts (
+CREATE TABLE next_auth.accounts (
   id uuid not null default gen_random_uuid(),
-  "userId" uuid not null references next_auth.users(id) on delete cascade,
   type text not null,
   provider text not null,
   "providerAccountId" text not null,
@@ -27,18 +37,22 @@ CREATE TABLE IF NOT EXISTS next_auth.accounts (
   scope text,
   id_token text,
   session_state text,
-  primary key (id)
+  oauth_token_secret text,
+  oauth_token text,
+  "userId" uuid not null references next_auth.users(id) on delete cascade,
+  primary key (id),
+  unique(provider, "providerAccountId")
 );
 
-CREATE TABLE IF NOT EXISTS next_auth.sessions (
+CREATE TABLE next_auth.sessions (
   id uuid not null default gen_random_uuid(),
+  expires timestamp with time zone not null,
   "sessionToken" text not null unique,
   "userId" uuid not null references next_auth.users(id) on delete cascade,
-  expires timestamp with time zone not null,
   primary key (id)
 );
 
-CREATE TABLE IF NOT EXISTS next_auth.verification_tokens (
+CREATE TABLE next_auth.verification_tokens (
   identifier text,
   token text,
   expires timestamp with time zone not null,
@@ -51,8 +65,8 @@ GRANT ALL ON ALL TABLES IN SCHEMA next_auth TO service_role;
 GRANT ALL ON ALL ROUTINES IN SCHEMA next_auth TO service_role;
 GRANT ALL ON ALL SEQUENCES IN SCHEMA next_auth TO service_role;
 
--- 3. FIT4U Custom Application Tables (In the public schema)
-CREATE TABLE IF NOT EXISTS public.user_profiles (
+-- 4. FIT4U Custom Application Tables (In the public schema)
+CREATE TABLE public.user_profiles (
   id uuid not null default gen_random_uuid(),
   user_id uuid not null unique references next_auth.users(id) on delete cascade,
   age integer,
@@ -71,7 +85,7 @@ CREATE TABLE IF NOT EXISTS public.user_profiles (
   primary key (id)
 );
 
-CREATE TABLE IF NOT EXISTS public.workout_plans (
+CREATE TABLE public.workout_plans (
   id uuid not null default gen_random_uuid(),
   user_id uuid not null references next_auth.users(id) on delete cascade,
   plan_content jsonb not null,
@@ -79,7 +93,7 @@ CREATE TABLE IF NOT EXISTS public.workout_plans (
   primary key (id)
 );
 
-CREATE TABLE IF NOT EXISTS public.progress_logs (
+CREATE TABLE public.progress_logs (
     id uuid not null default gen_random_uuid(),
     user_id uuid not null references next_auth.users(id) on delete cascade,
     workout_plan_id uuid references public.workout_plans(id) on delete cascade,

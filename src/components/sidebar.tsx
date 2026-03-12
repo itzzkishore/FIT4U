@@ -7,6 +7,7 @@ import { motion } from "framer-motion";
 import { useTheme } from "next-themes";
 import { signIn, signOut, useSession } from "next-auth/react";
 import { cn } from "@/lib/utils";
+import { createClient } from "@supabase/supabase-js";
 import {
     MessageSquarePlus,
     User,
@@ -21,17 +22,57 @@ import {
     LogIn
 } from "lucide-react";
 
+// Client-side supabase instance
+const supabase = createClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL!,
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+);
+
 export function Sidebar() {
     const pathname = usePathname();
     const { theme, setTheme } = useTheme();
     const { data: session, status } = useSession();
     const [mounted, setMounted] = React.useState(false);
+    const [hasProfile, setHasProfile] = React.useState<boolean>(false);
+    const [isCheckingProfile, setIsCheckingProfile] = React.useState<boolean>(true);
 
     React.useEffect(() => {
         setMounted(true);
     }, []);
 
-    const routes = [
+    // Check if the user has completed their profile
+    React.useEffect(() => {
+        async function checkProfile() {
+            // Instantly resolve for unauthenticated users
+            if (status === "unauthenticated" || !session?.user?.id) {
+                setHasProfile(false);
+                setIsCheckingProfile(false);
+                return;
+            }
+            try {
+                const { data, error } = await supabase
+                    .from("user_profiles")
+                    .select("id")
+                    .eq("user_id", session.user.id)
+                    .single();
+                
+                if (error && error.code !== "PGRST116") throw error;
+                
+                setHasProfile(!!data);
+            } catch (err) {
+                console.error("Failed to check profile status:", err);
+                setHasProfile(false); 
+            } finally {
+                setIsCheckingProfile(false);
+            }
+        }
+        
+        if (status !== "loading") {
+            checkProfile();
+        }
+    }, [session, status]);
+
+    const allRoutes = [
         { label: "New Chat", icon: MessageSquarePlus, href: "/", color: "text-primary" },
         { label: "Onboarding", icon: User, href: "/onboarding", color: "text-zinc-500" },
         { label: "Workout Plans", icon: Activity, href: "/workouts", color: "text-zinc-500" },
@@ -39,6 +80,15 @@ export function Sidebar() {
         { label: "Fitness Tips", icon: Lightbulb, href: "/tips", color: "text-accent" },
         { label: "Settings", icon: Settings, href: "/settings", color: "text-zinc-500" },
     ];
+
+    // Hide the Onboarding menu if the user has already set up their profile, or we are still checking
+    const routes = allRoutes.filter(route => {
+        if (route.label === "Onboarding") {
+            // Only show Onboarding if we are DONE checking AND they DO NOT have a profile
+            return !isCheckingProfile && !hasProfile;
+        }
+        return true;
+    });
 
     return (
         <div className="flex flex-col h-full bg-card border-r border-border text-card-foreground w-[260px] py-4 px-3">

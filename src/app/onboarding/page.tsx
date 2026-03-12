@@ -1,15 +1,26 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
-import { Dumbbell, ArrowRight, UserCircle, Activity } from "lucide-react";
+import { Dumbbell, ArrowRight, UserCircle, Activity, LogIn, AlertCircle, ShieldAlert } from "lucide-react";
+import { signIn, useSession } from "next-auth/react";
+import { createClient } from "@supabase/supabase-js";
+
+// Client-side supabase instance for fetching the existing profile
+const supabase = createClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL!,
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+);
 
 export default function OnboardingPage() {
     const router = useRouter();
+    const { data: session, status } = useSession();
+    const [mounted, setMounted] = useState(false);
     const [step, setStep] = useState(1);
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [errorMsg, setErrorMsg] = useState("");
+    const [existingProfileWarning, setExistingProfileWarning] = useState(false);
     const [formData, setFormData] = useState({
         name: "",
         age: "",
@@ -23,7 +34,93 @@ export default function OnboardingPage() {
         injuries: "",
     });
 
-    const handleNext = () => setStep((s) => Math.min(s + 1, 4));
+    useEffect(() => {
+        setMounted(true);
+        const savedData = sessionStorage.getItem("fit4u_onboarding_data");
+        const savedStep = sessionStorage.getItem("fit4u_onboarding_step");
+        
+        if (savedData) {
+            try {
+                setFormData(JSON.parse(savedData));
+            } catch (e) {
+                console.error("Failed to parse saved form data", e);
+            }
+        }
+        if (savedStep) {
+            const stepNum = parseInt(savedStep, 10);
+            if (!isNaN(stepNum)) setStep(stepNum);
+        }
+    }, []);
+
+    useEffect(() => {
+        async function checkExistingProfile() {
+            if (status === "authenticated" && session?.user?.id) {
+                try {
+                    const { data, error } = await supabase
+                        .from("user_profiles")
+                        .select("id")
+                        .eq("user_id", session.user.id)
+                        .single();
+                    
+                    if (data) {
+                        setExistingProfileWarning(true);
+                        sessionStorage.removeItem("fit4u_onboarding_data");
+                        sessionStorage.removeItem("fit4u_onboarding_step");
+                    }
+                } catch (err: any) {
+                    if (err.code !== "PGRST116") {
+                        console.error("Error checking existing profile", err);
+                    }
+                }
+            }
+        }
+        checkExistingProfile();
+    }, [status, session]);
+
+    useEffect(() => {
+        if (mounted) {
+            sessionStorage.setItem("fit4u_onboarding_data", JSON.stringify(formData));
+            sessionStorage.setItem("fit4u_onboarding_step", step.toString());
+        }
+    }, [formData, step, mounted]);
+
+    const handleNext = () => {
+        setErrorMsg("");
+
+        let isValid = true;
+        let message = "";
+
+        switch (step) {
+            case 1:
+                if (!formData.name || !formData.age || !formData.gender) {
+                    isValid = false;
+                    message = "Please fill in all personal information fields.";
+                }
+                break;
+            case 2:
+                if (!formData.height || !formData.weight || !formData.fitnessLevel) {
+                    isValid = false;
+                    message = "Please fill in all body metrics and select a fitness level.";
+                }
+                break;
+            case 3:
+                if (formData.goals.length === 0) {
+                    isValid = false;
+                    message = "Please select at least one fitness goal.";
+                } else if (!formData.workoutDays || parseInt(formData.workoutDays) < 1 || parseInt(formData.workoutDays) > 7) {
+                    isValid = false;
+                    message = "Please enter a valid number of preferred workout days (1-7).";
+                }
+                break;
+        }
+
+        if (!isValid) {
+            setErrorMsg(message);
+            return;
+        }
+
+        setStep((s) => Math.min(s + 1, 4));
+    };
     const handleBack = () => setStep((s) => Math.max(s - 1, 1));
 
     const toggleArrayItem = (field: "goals" | "equipment", item: string) => {
@@ -49,7 +146,6 @@ export default function OnboardingPage() {
         setErrorMsg("");
 
         try {
-            // Import and call the server action dynamically
             const { saveUserProfile } = await import('@/app/actions/profile');
             const result = await saveUserProfile(formData);
 
@@ -57,6 +153,8 @@ export default function OnboardingPage() {
                 setErrorMsg(result.error);
                 setIsSubmitting(false);
             } else {
+                sessionStorage.removeItem("fit4u_onboarding_data");
+                sessionStorage.removeItem("fit4u_onboarding_step");
                 router.push("/");
             }
         } catch (err) {
@@ -66,9 +164,12 @@ export default function OnboardingPage() {
         }
     };
 
+    const isLoginError = errorMsg.includes("Please Sign In");
+
+    if (!mounted) return null;
+
     return (
         <div className="min-h-[100dvh] flex flex-col md:flex-row bg-background">
-            {/* Informational Sidebar for Onboarding */}
             <div className="hidden md:flex w-1/3 p-12 bg-card border-r border-border flex-col justify-between">
                 <div>
                     <div className="flex items-center mb-12">
@@ -88,7 +189,6 @@ export default function OnboardingPage() {
                     </p>
                 </div>
 
-                {/* Progress Indicators */}
                 <div className="space-y-6">
                     {[
                         { num: 1, title: "Basic Info", icon: UserCircle },
@@ -106,15 +206,33 @@ export default function OnboardingPage() {
                 </div>
             </div>
 
-            {/* Main Form Area */}
             <div className="flex-1 flex flex-col justify-center px-6 py-12 md:px-24">
                 <motion.div
-                    key={step}
+                    key={existingProfileWarning ? "warning" : step}
                     initial={{ opacity: 0, x: 20 }}
                     animate={{ opacity: 1, x: 0 }}
                     exit={{ opacity: 0, x: -20 }}
                     className="max-w-xl w-full mx-auto"
                 >
+                    {existingProfileWarning ? (
+                        <div className="bg-card border border-border rounded-3xl p-10 text-center shadow-lg space-y-6">
+                            <div className="w-20 h-20 bg-primary/10 rounded-full flex items-center justify-center mx-auto mb-6">
+                                <ShieldAlert className="w-10 h-10 text-primary" />
+                            </div>
+                            <h2 className="text-3xl font-bold bg-gradient-to-br from-primary to-accent text-transparent bg-clip-text">Account Already Exists</h2>
+                            <p className="text-muted-foreground text-lg leading-relaxed">
+                                It looks like you've already set up a FIT4U profile with this Google account in the past! 
+                                We've safely preserved your original settings and aborted the new onboarding sequence to prevent your old data from being overwritten.
+                            </p>
+                            <button
+                                type="button"
+                                onClick={() => router.push("/")}
+                                className="w-full py-4 bg-primary text-primary-foreground font-bold rounded-2xl hover:bg-primary/90 hover:shadow-lg hover:shadow-primary/30 transition-all flex items-center justify-center mt-8"
+                            >
+                                Continue to Dashboard <ArrowRight className="w-5 h-5 ml-2" />
+                            </button>
+                        </div>
+                    ) : (
                     <form onSubmit={handleSubmit} className="space-y-8">
                         {step === 1 && (
                             <div className="space-y-6">
@@ -138,6 +256,7 @@ export default function OnboardingPage() {
                                             required
                                             value={formData.age}
                                             onChange={(e) => setFormData({ ...formData, age: e.target.value })}
+                                            onKeyDown={(e) => ["e", "E", "+", "-", "."].includes(e.key) && e.preventDefault()}
                                             className="w-full bg-secondary text-foreground p-4 rounded-xl border border-border focus:ring-2 focus:ring-primary focus:border-transparent outline-none transition-all"
                                             placeholder="e.g. 28"
                                         />
@@ -171,6 +290,7 @@ export default function OnboardingPage() {
                                             required
                                             value={formData.height}
                                             onChange={(e) => setFormData({ ...formData, height: e.target.value })}
+                                            onKeyDown={(e) => ["e", "E", "+", "-", "."].includes(e.key) && e.preventDefault()}
                                             className="w-full bg-secondary text-foreground p-4 rounded-xl border border-border focus:ring-2 focus:ring-primary outline-none"
                                             placeholder="175"
                                         />
@@ -182,6 +302,7 @@ export default function OnboardingPage() {
                                             required
                                             value={formData.weight}
                                             onChange={(e) => setFormData({ ...formData, weight: e.target.value })}
+                                            onKeyDown={(e) => ["e", "E", "+", "-", "."].includes(e.key) && e.preventDefault()}
                                             className="w-full bg-secondary text-foreground p-4 rounded-xl border border-border focus:ring-2 focus:ring-primary outline-none"
                                             placeholder="70"
                                         />
@@ -213,7 +334,7 @@ export default function OnboardingPage() {
                             <div className="space-y-6">
                                 <h3 className="text-3xl font-bold mb-8">What are your goals?</h3>
                                 <div className="grid grid-cols-2 gap-4">
-                                    {["Lose Weight", "Build Muscle", "Improve Endurance", "Get Toned", "Increase Strength", "Flexibility"].map((goal) => (
+                                    {["Lose Fat", "Build Muscle", "Gain Strength", "Endurance", "Mobility"].map((goal) => (
                                         <button
                                             key={goal}
                                             type="button"
@@ -227,6 +348,20 @@ export default function OnboardingPage() {
                                         </button>
                                     ))}
                                 </div>
+                                
+                                <div className="pt-6 border-t border-border mt-6">
+                                    <label className="block text-sm font-medium mb-2 text-muted-foreground">Preferred Workout Days / Week</label>
+                                    <input
+                                        type="number"
+                                        min="1" max="7"
+                                        required
+                                        value={formData.workoutDays}
+                                        onChange={(e) => setFormData({ ...formData, workoutDays: e.target.value })}
+                                        onKeyDown={(e) => ["e", "E", "+", "-", "."].includes(e.key) && e.preventDefault()}
+                                        className="w-full bg-secondary text-foreground p-4 rounded-xl border border-border focus:ring-2 focus:ring-accent outline-none transition-all"
+                                        placeholder="e.g. 3"
+                                    />
+                                </div>
                             </div>
                         )}
 
@@ -237,7 +372,7 @@ export default function OnboardingPage() {
                                 <div>
                                     <label className="block text-sm font-medium mb-4 text-muted-foreground">Available Equipment</label>
                                     <div className="flex flex-wrap gap-3">
-                                        {["Dumbbells", "Barbell", "Machines", "Resistance Bands", "Bodyweight Only", "Kettlebells", "Pull-up Bar"].map((eq) => (
+                                        {["Dumbbells", "Barbell", "Kettlebells", "Resistance Bands", "Machines", "No Equipment"].map((eq) => (
                                             <button
                                                 key={eq}
                                                 type="button"
@@ -266,13 +401,25 @@ export default function OnboardingPage() {
                             </div>
                         )}
 
+                        {/* Interactive Error Block */}
                         {errorMsg && (
-                            <div className="p-4 bg-destructive/10 text-destructive border border-destructive/20 rounded-xl text-sm font-medium">
-                                {errorMsg}
+                            <div className="p-4 bg-destructive/10 text-destructive border border-destructive/20 rounded-2xl flex flex-col sm:flex-row items-center justify-between">
+                                <div className="flex items-center space-x-3 mb-4 sm:mb-0">
+                                    <AlertCircle className="w-6 h-6 flex-shrink-0" />
+                                    <span className="font-medium">{errorMsg}</span>
+                                </div>
+                                {isLoginError && (
+                                    <button
+                                        type="button"
+                                        onClick={() => signIn("google")}
+                                        className="px-6 py-2 bg-destructive text-destructive-foreground font-bold rounded-xl hover:bg-destructive/90 transition-colors flex items-center whitespace-nowrap"
+                                    >
+                                        <LogIn className="w-4 h-4 mr-2" /> Sign In
+                                    </button>
+                                )}
                             </div>
                         )}
 
-                        {/* Navigation Buttons */}
                         <div className="flex justify-between pt-8 border-t border-border mt-8">
                             {step > 1 ? (
                                 <button
@@ -284,7 +431,7 @@ export default function OnboardingPage() {
                                     Back
                                 </button>
                             ) : (
-                                <div /> // Placeholder for space-between
+                                <div />
                             )}
 
                             {step < 4 ? (
@@ -306,6 +453,7 @@ export default function OnboardingPage() {
                             )}
                         </div>
                     </form>
+                    )}
                 </motion.div>
             </div>
         </div>

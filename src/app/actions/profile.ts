@@ -15,7 +15,7 @@ export async function saveUserProfile(formData: any) {
         const session = await auth();
         
         if (!session?.user?.id) {
-            return { error: "You must be logged in to save a profile." };
+            return { error: "Please Sign In to save your profile." };
         }
 
         const userId = session.user.id;

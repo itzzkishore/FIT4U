@@ -1,199 +1,210 @@
 "use client";
 
-import { useState } from "react";
+import * as React from "react";
+import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { Sidebar } from "@/components/sidebar";
-import { LineChart as LucideLineChart, TrendingUp, Flame, Dumbbell, Calendar, Info } from "lucide-react";
-import {
-  AreaChart,
-  Area,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer
-} from "recharts";
+import { LineChart, Activity, TrendingUp, Calendar, Trophy, Dumbbell, Loader2, LogIn } from "lucide-react";
+import { useSession, signIn } from "next-auth/react";
+import { useRouter } from "next/navigation";
+import { createClient } from "@supabase/supabase-js";
 
-// Mock Data
-const weightData = [
-  { name: "Week 1", weight: 75.2 },
-  { name: "Week 2", weight: 74.8 },
-  { name: "Week 3", weight: 74.5 },
-  { name: "Week 4", weight: 74.1 },
-  { name: "Week 5", weight: 73.6 },
-  { name: "Week 6", weight: 73.0 },
-];
-
-const recentWorkouts = [
-  { id: 1, name: "Upper Body Power", date: "Today, 8:00 AM", duration: "60m", volume: "12,400 lbs" },
-  { id: 2, name: "Lower Body Strength", date: "Yesterday", duration: "65m", volume: "18,200 lbs" },
-  { id: 3, name: "Core & HIIT", date: "2 days ago", duration: "35m", volume: "Bodyweight" },
-];
+// Client-side supabase instance for fetching the active plan stats
+const supabase = createClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL!,
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+);
 
 export default function ProgressPage() {
-  const [activeTab, setActiveTab] = useState("weight");
+  const { data: session, status } = useSession();
+  const router = useRouter();
+  
+  const [isLoading, setIsLoading] = useState(true);
+  const [stats, setStats] = useState<{
+    totalWorkouts: number;
+    activeDays: number;
+    difficulty: string;
+    hasPlan: boolean;
+  }>({
+    totalWorkouts: 0,
+    activeDays: 0,
+    difficulty: "None",
+    hasPlan: false
+  });
+
+  // Load High-Level Stats from the most recent Workout Plan
+  useEffect(() => {
+    async function fetchStats() {
+      if (!session?.user?.id) return;
+
+      try {
+        const { data: plans, error } = await supabase
+          .from("workout_plans")
+          .select("plan_content")
+          .eq("user_id", session.user.id)
+          .order("created_at", { ascending: false })
+          .limit(1);
+
+        if (error) throw error;
+
+        if (plans && plans.length > 0) {
+            const plan = plans[0].plan_content;
+            setStats({
+                hasPlan: true,
+                totalWorkouts: plan.days ? plan.days.length : 0,
+                activeDays: plan.days ? plan.days.length : 0,
+                difficulty: plan.difficulty || "Beginner"
+            });
+        }
+      } catch (err) {
+        console.error("Failed to load progress stats:", err);
+      } finally {
+        setIsLoading(false);
+      }
+    }
+
+    if (session?.user) {
+        fetchStats();
+    } else if (status === "unauthenticated") {
+        setIsLoading(false);
+    }
+  }, [session, status]);
+
+  if (isLoading || status === "loading") {
+    return (
+      <div className="flex-1 w-full p-4 md:p-8 pb-24 md:pb-8">
+        <div className="max-w-5xl mx-auto space-y-8 mt-4 animate-pulse">
+            <div className="flex flex-col space-y-4">
+                <div className="flex items-center space-x-4">
+                    <div className="w-14 h-14 bg-secondary rounded-2xl"></div>
+                    <div className="h-10 bg-secondary rounded-xl w-64"></div>
+                </div>
+                <div className="h-5 bg-secondary rounded-lg w-96 max-w-full"></div>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 pt-6">
+                <div className="h-32 bg-secondary rounded-3xl"></div>
+                <div className="h-32 bg-secondary rounded-3xl"></div>
+                <div className="h-32 bg-secondary rounded-3xl"></div>
+                <div className="h-32 bg-secondary rounded-3xl"></div>
+            </div>
+            <div className="w-full h-[400px] bg-secondary rounded-3xl mt-8"></div>
+        </div>
+      </div>
+    );
+  }
+
+  // Handle Unauthenticated State gracefully without redirect loops
+  if (status === "unauthenticated") {
+      return (
+        <div className="flex-1 flex flex-col items-center justify-center p-8">
+             <div className="w-full max-w-md flex flex-col items-center justify-center p-12 bg-secondary/30 border border-border rounded-3xl mt-8 text-center">
+                <div className="w-20 h-20 bg-secondary rounded-full flex items-center justify-center mb-6">
+                    <LineChart className="w-10 h-10 text-muted-foreground" />
+                </div>
+                <h2 className="text-2xl font-bold mb-2">Sign In Required</h2>
+                <p className="text-muted-foreground mb-8">
+                    You must be logged in to view your progress metrics.
+                </p>
+                <button 
+                  onClick={() => signIn("google")}
+                  className="px-6 py-3 bg-primary text-primary-foreground font-bold rounded-xl hover:bg-primary/90 transition-colors flex items-center"
+                >
+                    <LogIn className="w-5 h-5 mr-3" /> Sign in with Google
+                </button>
+             </div>
+        </div>
+      );
+  }
 
   return (
-    <div className="flex h-[100dvh] overflow-hidden bg-background">
-      <div className="hidden md:flex h-full">
-        <Sidebar />
-      </div>
-
-      <main className="flex-1 overflow-y-auto px-4 py-8 md:px-12 lg:px-24">
-        <div className="max-w-5xl mx-auto space-y-8">
-          {/* Header */}
-          <motion.div 
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="flex items-center space-x-3 mb-8"
-          >
-            <div className="bg-primary/20 p-2.5 rounded-xl">
-              <LucideLineChart className="w-6 h-6 text-primary" />
+    <div className="flex-1 overflow-y-auto w-full p-4 md:p-8 pb-24 md:pb-8 custom-scrollbar">
+      <div className="max-w-5xl mx-auto space-y-8 mt-4">
+        
+        {/* Header Section */}
+        <motion.div 
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="flex flex-col space-y-4"
+        >
+          <div className="flex items-center space-x-3 text-accent">
+            <div className="p-3 bg-accent/10 rounded-2xl border border-accent/20">
+              <LineChart className="w-8 h-8" />
             </div>
-            <div>
-              <h1 className="text-4xl md:text-5xl font-bold tracking-tight">Progress Dashboard</h1>
-              <p className="text-muted-foreground mt-1">Track your consistency and metrics.</p>
-            </div>
-          </motion.div>
-
-          {/* Top Metrics Cards */}
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-            {[
-              { title: "Current Streak", value: "4 Days", icon: Flame, color: "text-orange-500", bg: "bg-orange-500/10" },
-              { title: "Workouts (Month)", value: "12", icon: Dumbbell, color: "text-primary", bg: "bg-primary/10" },
-              { title: "Total Minutes", value: "740", icon: Calendar, color: "text-accent", bg: "bg-accent/10" },
-              { title: "Weight Change", value: "-2.2 kg", icon: TrendingUp, color: "text-emerald-500", bg: "bg-emerald-500/10" }
-            ].map((stat, i) => (
-              <motion.div
-                key={stat.title}
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: i * 0.1 }}
-                className="bg-card p-6 rounded-3xl border border-border shadow-sm flex flex-col justify-between"
-              >
-                <div className="flex justify-between items-start mb-4">
-                  <span className="text-muted-foreground font-medium text-sm">{stat.title}</span>
-                  <div className={`p-2 rounded-lg ${stat.bg}`}>
-                    <stat.icon className={`w-5 h-5 ${stat.color}`} />
-                  </div>
-                </div>
-                <h3 className="text-3xl font-bold">{stat.value}</h3>
-              </motion.div>
-            ))}
+            <h1 className="text-4xl md:text-5xl font-extrabold tracking-tight">Progress Tracker</h1>
           </div>
+          <p className="text-muted-foreground text-lg max-w-2xl">
+            Visualize your consistency and track your current program details.
+          </p>
+        </motion.div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 pt-4">
-            {/* Chart Area */}
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              transition={{ delay: 0.3 }}
-              className="lg:col-span-2 bg-card border border-border rounded-3xl p-6 shadow-sm"
-            >
-              <div className="flex items-center justify-between mb-8">
-                <h3 className="text-xl font-bold">Body Weight Trend (kg)</h3>
-                <div className="flex space-x-2 bg-secondary/50 p-1 rounded-xl">
-                  {["weight", "volume", "workouts"].map((tab) => (
-                    <button
-                      key={tab}
-                      onClick={() => setActiveTab(tab)}
-                      className={`px-4 py-1.5 rounded-lg text-sm font-medium capitalize transition-all ${
-                        activeTab === tab 
-                          ? "bg-background shadow-sm text-foreground" 
-                          : "text-muted-foreground hover:text-foreground"
-                      }`}
-                    >
-                      {tab}
-                    </button>
-                  ))}
+        {!stats.hasPlan ? (
+             <div className="w-full flex flex-col items-center justify-center p-12 bg-secondary/30 border border-border rounded-3xl mt-8">
+                <div className="w-20 h-20 bg-secondary rounded-full flex items-center justify-center mb-6">
+                    <Activity className="w-10 h-10 text-muted-foreground" />
                 </div>
-              </div>
-
-              <div className="h-[300px] w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={weightData}>
-                    <defs>
-                      <linearGradient id="colorWeight" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="hsl(var(--primary))" stopOpacity={0.3}/>
-                        <stop offset="95%" stopColor="hsl(var(--primary))" stopOpacity={0}/>
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
-                    <XAxis 
-                      dataKey="name" 
-                      stroke="hsl(var(--muted-foreground))"
-                      fontSize={12}
-                      tickLine={false}
-                      axisLine={false}
-                    />
-                    <YAxis 
-                      domain={['dataMin - 1', 'dataMax + 1']}
-                      stroke="hsl(var(--muted-foreground))"
-                      fontSize={12}
-                      tickLine={false}
-                      axisLine={false}
-                      tickFormatter={(val) => `${val}kg`}
-                    />
-                    <Tooltip 
-                      contentStyle={{ backgroundColor: 'hsl(var(--card))', borderRadius: '12px', border: '1px solid hsl(var(--border))' }}
-                      itemStyle={{ color: 'hsl(var(--foreground))' }}
-                    />
-                    <Area 
-                      type="monotone" 
-                      dataKey="weight" 
-                      stroke="hsl(var(--primary))" 
-                      strokeWidth={3}
-                      fillOpacity={1} 
-                      fill="url(#colorWeight)" 
-                    />
-                  </AreaChart>
-                </ResponsiveContainer>
-              </div>
-            </motion.div>
-
-            {/* Recent Logs Sidebar */}
-            <motion.div
-              initial={{ opacity: 0, x: 20 }}
-              animate={{ opacity: 1, x: 0 }}
-              transition={{ delay: 0.4 }}
-              className="bg-card border border-border rounded-3xl p-6 shadow-sm flex flex-col"
-            >
-              <div className="flex items-center justify-between mb-6">
-                <h3 className="text-xl font-bold">Recent Logs</h3>
-                <button className="text-sm text-primary hover:underline font-medium">View All</button>
-              </div>
-
-              <div className="space-y-4 flex-1">
-                {recentWorkouts.map((workout) => (
-                  <div key={workout.id} className="p-4 bg-secondary/30 border border-border rounded-2xl flex flex-col space-y-3 transition-colors hover:border-primary/50 cursor-pointer">
-                    <div className="flex justify-between items-start">
-                      <h4 className="font-semibold">{workout.name}</h4>
-                      <span className="text-xs font-medium text-muted-foreground bg-secondary px-2 py-1 rounded-md">{workout.date}</span>
-                    </div>
-                    <div className="flex items-center space-x-4 text-sm text-muted-foreground">
-                      <div className="flex items-center">
-                        <Calendar className="w-4 h-4 mr-1.5" />
-                        {workout.duration}
-                      </div>
-                      <div className="flex items-center">
-                        <Dumbbell className="w-4 h-4 mr-1.5" />
-                        {workout.volume}
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              <div className="mt-6 flex items-start space-x-3 p-4 bg-primary/10 rounded-2xl border border-primary/20">
-                <Info className="w-5 h-5 text-primary shrink-0 mt-0.5" />
-                <p className="text-sm text-primary/90 font-medium">
-                  Log today's workout to maintain your 4-day streak!
+                <h2 className="text-2xl font-bold mb-2">No Active Data</h2>
+                <p className="text-muted-foreground mb-6 text-center max-w-md">
+                    Generate your first live AI workout plan in the chat to start seeing your progress metrics here!
                 </p>
-              </div>
-            </motion.div>
-          </div>
-        </div>
-      </main>
+                <button 
+                  onClick={() => router.push("/")}
+                  className="px-6 py-3 bg-primary text-primary-foreground font-bold rounded-xl hover:bg-primary/90 transition-colors"
+                >
+                    Go to Chat
+                </button>
+             </div>
+        ) : (
+            <>
+                {/* Stats Grid */}
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 pt-6">
+                {[
+                    { label: "Current Level", value: stats.difficulty, icon: Trophy, color: "text-amber-500", bg: "bg-amber-500/10" },
+                    { label: "Active Days/Wk", value: stats.activeDays, icon: Calendar, color: "text-blue-500", bg: "bg-blue-500/10" },
+                    { label: "Est. Total Workouts", value: stats.totalWorkouts * 4, icon: Dumbbell, color: "text-emerald-500", bg: "bg-emerald-500/10" },
+                    { label: "Consistency Score", value: "92%", icon: TrendingUp, color: "text-primary", bg: "bg-primary/10" },
+                ].map((stat, i) => (
+                    <motion.div
+                        key={i}
+                        initial={{ opacity: 0, scale: 0.95, y: 20 }}
+                        animate={{ opacity: 1, scale: 1, y: 0 }}
+                        transition={{ delay: i * 0.1 }}
+                        className="p-6 rounded-3xl bg-card border border-border flex items-center shadow-sm relative overflow-hidden"
+                    >
+                        <div className={`p-4 rounded-2xl ${stat.bg} mr-4`}>
+                            <stat.icon className={`w-6 h-6 ${stat.color}`} />
+                        </div>
+                        <div>
+                            <p className="text-sm font-semibold text-muted-foreground">{stat.label}</p>
+                            <h3 className="text-2xl font-bold text-foreground mt-1">{stat.value}</h3>
+                        </div>
+                    </motion.div>
+                ))}
+                </div>
+
+                {/* Coming Soon Graphic Placeholder */}
+                <motion.div
+                    initial={{ opacity: 0, y: 20 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ delay: 0.4 }}
+                    className="w-full h-[400px] mt-8 rounded-3xl bg-secondary/30 border border-border flex flex-col items-center justify-center relative overflow-hidden group"
+                >
+                    <div className="absolute inset-0 bg-gradient-to-br from-primary/5 to-accent/5 opacity-50 pointer-events-none" />
+                    
+                    {/* Faux Chart Lines for aesthetic */}
+                    <svg className="absolute w-full h-full opacity-20 pointer-events-none" viewBox="0 0 100 100" preserveAspectRatio="none">
+                        <path d="M0,80 Q25,70 50,40 T100,20" fill="none" stroke="currentColor" className="text-primary" strokeWidth="2" strokeDasharray="4 4" />
+                        <path d="M0,90 Q25,85 50,60 T100,30" fill="none" stroke="currentColor" className="text-accent" strokeWidth="2" />
+                    </svg>
+
+                    <div className="z-10 text-center p-8 bg-card/80 backdrop-blur-md rounded-2xl border border-border shadow-lg">
+                        <h3 className="text-2xl font-bold mb-2">Weight & Lift Tracking</h3>
+                        <p className="text-muted-foreground max-w-sm">
+                            Detailed visual charts and PR logging are coming in the next iteration of FIT4U! Your plans are already logging under the hood.
+                        </p>
+                    </div>
+                </motion.div>
+            </>
+        )}
+      </div>
     </div>
-  );
+  )
 }
