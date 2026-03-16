@@ -19,8 +19,10 @@ import {
     Sun,
     Dumbbell,
     LogOut,
-    LogIn
+    LogIn,
+    MessageSquare
 } from "lucide-react";
+import { getUserChats } from "@/app/actions/chat";
 
 // Client-side supabase instance
 const supabase = createClient(
@@ -35,6 +37,7 @@ export function Sidebar() {
     const [mounted, setMounted] = React.useState(false);
     const [hasProfile, setHasProfile] = React.useState<boolean>(false);
     const [isCheckingProfile, setIsCheckingProfile] = React.useState<boolean>(true);
+    const [pastChats, setPastChats] = React.useState<{id: string, title: string, updated_at: string}[]>([]);
 
     React.useEffect(() => {
         setMounted(true);
@@ -67,8 +70,17 @@ export function Sidebar() {
             }
         }
         
+        
+        async function fetchHistory() {
+            if (session?.user?.id) {
+                const { chats } = await getUserChats();
+                if (chats) setPastChats(chats);
+            }
+        }
+        
         if (status !== "loading") {
             checkProfile();
+            fetchHistory();
         }
     }, [session, status]);
 
@@ -132,6 +144,32 @@ export function Sidebar() {
                         </Link>
                     );
                 })}
+
+                {/* Chat History Section */}
+                {session?.user && pastChats.length > 0 && (
+                    <div className="mt-6 mb-2">
+                        <div className="px-3 text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">
+                            Recent Chats
+                        </div>
+                        <div className="space-y-1">
+                            {pastChats.map((chat) => (
+                                <Link
+                                    key={chat.id}
+                                    href={`/chat/${chat.id}`}
+                                    className={cn(
+                                        "group flex items-center w-full justify-start font-medium cursor-pointer rounded-xl transition-all duration-200 p-2.5 text-sm",
+                                        pathname === `/chat/${chat.id}`
+                                            ? "bg-primary/10 text-primary"
+                                            : "text-muted-foreground hover:bg-secondary/50 hover:text-foreground"
+                                    )}
+                                >
+                                    <MessageSquare className="h-4 w-4 mr-3 opacity-60 group-hover:opacity-100 flex-shrink-0" />
+                                    <span className="truncate">{chat.title}</span>
+                                </Link>
+                            ))}
+                        </div>
+                    </div>
+                )}
             </div>
 
             {/* Bottom Actions */}

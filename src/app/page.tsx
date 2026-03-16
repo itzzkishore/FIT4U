@@ -4,9 +4,13 @@ import { useChat } from "@ai-sdk/react";
 import { Sidebar } from "@/components/sidebar";
 import { ChatArea } from "@/components/chat-area";
 import { BottomInput } from "@/components/bottom-input";
+import { useMemo } from "react";
 
 export default function Home() {
+  const chatId = useMemo(() => `chat-${Date.now()}`, []);
   const { messages, input, handleInputChange, handleSubmit, isLoading, stop, append } = useChat({
+    id: chatId,
+    body: { id: chatId },
     streamProtocol: "text"
   });
 

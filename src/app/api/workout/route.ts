@@ -73,7 +73,7 @@ Generate a hyper-customized, safe, and highly effective workout schedule matchin
 
         // 3. Generate Structured JSON Object via Gemini
         const { object } = await generateObject({
-            model: google("gemini-2.5-flash"), // Switched to Flash to bypass Pro strict rate limits
+            model: google("gemini-1.5-flash"),
             schema: WorkoutPlanSchema,
             prompt: generationPrompt,
         });

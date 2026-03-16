@@ -1,7 +1,8 @@
 import { google } from "@ai-sdk/google";
-import { streamText } from "ai";
+import { generateText } from "ai";
 import { auth } from "@/auth";
 import { createClient } from "@supabase/supabase-js";
+import { saveChat } from "@/app/actions/chat";
 
 // Initialize Supabase admin client (Server-Only)
 const supabase = createClient(
@@ -25,11 +26,14 @@ Example:
 • **Dumbbell Press:** 3x12
 *Rest 60s between sets. Let's get it! 💪*`;
 
-export const maxDuration = 30; // 30 second maximum Vercel execution
+export const maxDuration = 60; // 60 second maximum Vercel execution for longer AI responses
 
 export async function POST(req: Request) {
     try {
-        const { messages } = await req.json();
+        const body = await req.json();
+        const messages = body.messages;
+        const chatId = body.id || body.chatId || "default-chat";
+        
         const session = await auth();
         
         // Build the dynamic system prompt
@@ -60,19 +64,45 @@ Here is their customized fitness context. YOU MUST TAILOR ALL YOUR ADVICE TO THE
             }
         }
 
-        const result = await streamText({
-            model: google("gemini-2.5-flash"),
+        // Sanitize messages array to strip React AI metadata
+        const cleanMessages = messages.map((m: any) => ({ role: m.role, content: m.content }));
+
+        console.log("Calling generateText with Gemini Flash...");
+        const result = await generateText({
+            model: google("gemini-1.5-flash"),
             system: finalSystemPrompt,
-            messages,
+            messages: cleanMessages,
             temperature: 0.7,
         });
 
-        return result.toTextStreamResponse();
-    } catch (error) {
-        console.error("Chat API Error:", error);
-        return Response.json(
-            { error: String(error) },
-            { status: 500 }
-        );
+        if (session?.user?.id) {
+            // Include the new assistant message in the array to save
+            const finalMessages = [
+                ...messages,
+                { role: "assistant", content: result.text, id: Date.now().toString() }
+            ];
+            
+            // Generate a quick title from the first user message if needed, or default
+            const firstUserMsg = messages.find((m: any) => m.role === "user");
+            const title = firstUserMsg 
+                ? firstUserMsg.content.substring(0, 40) + (firstUserMsg.content.length > 40 ? "..." : "")
+                : "New Fitness Chat";
+
+            await saveChat(chatId, title, finalMessages);
+        }
+
+        console.log("Generation complete. Returning text as stream format chunk...");
+        return new Response(result.text, {
+            headers: {
+                "Content-Type": "text/plain; charset=utf-8"
+            }
+        });
+    } catch (error: any) {
+        console.error("Chat API Error Detailed:", error);
+        return new Response(JSON.stringify({ 
+            error: error.message || "Internal Server Error", 
+            cause: error.cause ? String(error.cause) : undefined,
+            stack: error.stack
+        }), { status: 500 });
     }
 }
