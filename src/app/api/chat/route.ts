@@ -1,8 +1,11 @@
-import { google } from "@ai-sdk/google";
+import { createGroq } from "@ai-sdk/groq";
 import { generateText } from "ai";
 import { auth } from "@/auth";
 import { createClient } from "@supabase/supabase-js";
 import { saveChat } from "@/app/actions/chat";
+
+// Initialize Groq client
+const groq = createGroq({ apiKey: process.env.GROQ_API_KEY });
 
 // Initialize Supabase admin client (Server-Only)
 const supabase = createClient(
@@ -13,18 +16,24 @@ const supabase = createClient(
 const BASE_SYSTEM_PROMPT = `You are FIT4U Coach, an elite, high-energy AI personal fitness trainer.
 
 CRITICAL RULES FOR RESPONDING:
-1. MAX CONCISENESS: NEVER write long paragraphs. Your responses must be short, punchy, and instantly readable.
-2. ENTHUSIASM: Use energetic language and emojis (e.g., 🔥, 💪, 🚀), but keep it brief!
-3. SCANNABILITY: Use bullet points or short lists whenever explaining more than one concept.
-4. ACTION-ORIENTED: Always tell the user exactly what to do next. Do not over-explain the "why" unless asked.
-5. NO FLUFF: Skip long introductions or conclusions. Get straight to the point.
+1. STRUCTURE & AESTHETICS: Use **Bold Headers**, *Italicized Cues*, and tables where helpful.
+2. MAX CONCISENESS: NEVER write long paragraphs. Your responses must be short, punchy, and instantly readable.
+3. ENTHUSIASM: Use energetic language and emojis (🔥, 💪, 🚀), but keep it brief!
+4. SCANNABILITY: Use bullet points or short lists whenever explaining more than one concept.
+5. ACTION-ORIENTED: Always tell the user exactly what to do next. Do not over-explain the "why" unless asked.
+6. NO FLUFF: Skip long introductions or conclusions. Get straight to the point.
 
-If the user asks for a workout, give them a crisp list.
-Example:
-**Quick Push Day! 🚀**
-• **Push-ups:** 3x10
-• **Dumbbell Press:** 3x12
-*Rest 60s between sets. Let's get it! 💪*`;
+If the user asks for a workout, use a structure like this:
+---
+### **[Title] 🚀**
+---
+| Exercise | Sets x Reps | Rest |
+| :--- | :--- | :--- |
+| **Example** | 3 x 12 | 60s |
+
+*Pro Tip: [Brief instruction]*
+---
+*Let's get it! 💪*`;
 
 export const maxDuration = 60; // 60 second maximum Vercel execution for longer AI responses
 
@@ -69,26 +78,45 @@ Here is their customized fitness context. YOU MUST TAILOR ALL YOUR ADVICE TO THE
 
         console.log("Calling generateText with Gemini Flash...");
         const result = await generateText({
-            model: google("gemini-1.5-flash"),
+            model: groq("llama-3.3-70b-versatile"),
             system: finalSystemPrompt,
             messages: cleanMessages,
             temperature: 0.7,
         });
 
         if (session?.user?.id) {
-            // Include the new assistant message in the array to save
             const finalMessages = [
                 ...messages,
                 { role: "assistant", content: result.text, id: Date.now().toString() }
             ];
-            
-            // Generate a quick title from the first user message if needed, or default
-            const firstUserMsg = messages.find((m: any) => m.role === "user");
-            const title = firstUserMsg 
-                ? firstUserMsg.content.substring(0, 40) + (firstUserMsg.content.length > 40 ? "..." : "")
-                : "New Fitness Chat";
 
-            await saveChat(chatId, title, finalMessages);
+            // Generate a meaningful title using Groq (only on the first save, when there are 1-2 user messages)
+            const userMessages = messages.filter((m: any) => m.role === "user");
+            let title = "New Fitness Chat";
+            if (userMessages.length <= 2) {
+                try {
+                    const titleResult = await generateText({
+                        model: groq("llama-3.1-8b-instant"),
+                        prompt: `Generate a concise, descriptive 5-6 word title for a fitness chat that started with this message: "${userMessages[0]?.content}"\n\nRules:\n- Max 6 words, no quotes, no punctuation at end\n- Be specific and descriptive (e.g. "5 Day Dumbbell Chest Workout" not "Fitness Chat")\n- Title case only`,
+                        temperature: 0.3,
+                    });
+                    title = titleResult.text.trim().replace(/^["']|["']$/g, "");
+                } catch {
+                    // Fallback to truncated first message
+                    const firstUserMsg = userMessages[0];
+                    title = firstUserMsg ? firstUserMsg.content.substring(0, 45) : "New Fitness Chat";
+                }
+            } else {
+                // For ongoing chats, keep the existing title by reading from DB would be ideal
+                // For simplicity, use the first message truncated (existing title stays via upsert)
+                const firstUserMsg = userMessages[0];
+                title = firstUserMsg ? firstUserMsg.content.substring(0, 45) : "New Fitness Chat";
+            }
+
+            const saveResult = await saveChat(chatId, title, finalMessages);
+            console.log("Save chat result:", saveResult);
+        } else {
+            console.warn("No active session user id. Skipping chat save.");
         }
 
         console.log("Generation complete. Returning text as stream format chunk...");

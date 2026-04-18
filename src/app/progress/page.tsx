@@ -19,17 +19,7 @@ export default function ProgressPage() {
   const router = useRouter();
   
   const [isLoading, setIsLoading] = useState(true);
-  const [stats, setStats] = useState<{
-    totalWorkouts: number;
-    activeDays: number;
-    difficulty: string;
-    hasPlan: boolean;
-  }>({
-    totalWorkouts: 0,
-    activeDays: 0,
-    difficulty: "None",
-    hasPlan: false
-  });
+  const [plans, setPlans] = useState<any[]>([]);
 
   // Load High-Level Stats from the most recent Workout Plan
   useEffect(() => {
@@ -37,23 +27,19 @@ export default function ProgressPage() {
       if (!session?.user?.id) return;
 
       try {
-        const { data: plans, error } = await supabase
+        const { data: dbPlans, error } = await supabase
           .from("workout_plans")
-          .select("plan_content")
+          .select("plan_content, created_at")
           .eq("user_id", session.user.id)
-          .order("created_at", { ascending: false })
-          .limit(1);
+          .order("created_at", { ascending: false });
 
         if (error) throw error;
 
-        if (plans && plans.length > 0) {
-            const plan = plans[0].plan_content;
-            setStats({
-                hasPlan: true,
-                totalWorkouts: plan.days ? plan.days.length : 0,
-                activeDays: plan.days ? plan.days.length : 0,
-                difficulty: plan.difficulty || "Beginner"
-            });
+        if (dbPlans && dbPlans.length > 0) {
+            setPlans(dbPlans.map(p => ({
+                ...p.plan_content,
+                createdAt: p.created_at
+            })));
         }
       } catch (err) {
         console.error("Failed to load progress stats:", err);
@@ -136,7 +122,7 @@ export default function ProgressPage() {
           </p>
         </motion.div>
 
-        {!stats.hasPlan ? (
+        {plans.length === 0 ? (
              <div className="w-full flex flex-col items-center justify-center p-12 bg-secondary/30 border border-border rounded-3xl mt-8">
                 <div className="w-20 h-20 bg-secondary rounded-full flex items-center justify-center mb-6">
                     <Activity className="w-10 h-10 text-muted-foreground" />
@@ -153,32 +139,45 @@ export default function ProgressPage() {
                 </button>
              </div>
         ) : (
-            <>
-                {/* Stats Grid */}
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 pt-6">
-                {[
-                    { label: "Current Level", value: stats.difficulty, icon: Trophy, color: "text-amber-500", bg: "bg-amber-500/10" },
-                    { label: "Active Days/Wk", value: stats.activeDays, icon: Calendar, color: "text-blue-500", bg: "bg-blue-500/10" },
-                    { label: "Est. Total Workouts", value: stats.totalWorkouts * 4, icon: Dumbbell, color: "text-emerald-500", bg: "bg-emerald-500/10" },
-                    { label: "Consistency Score", value: "92%", icon: TrendingUp, color: "text-primary", bg: "bg-primary/10" },
-                ].map((stat, i) => (
-                    <motion.div
-                        key={i}
-                        initial={{ opacity: 0, scale: 0.95, y: 20 }}
-                        animate={{ opacity: 1, scale: 1, y: 0 }}
-                        transition={{ delay: i * 0.1 }}
-                        className="p-6 rounded-3xl bg-card border border-border flex items-center shadow-sm relative overflow-hidden"
-                    >
-                        <div className={`p-4 rounded-2xl ${stat.bg} mr-4`}>
-                            <stat.icon className={`w-6 h-6 ${stat.color}`} />
+            <div className="space-y-12">
+                {plans.map((plan, index) => {
+                    const totalWorkouts = plan.days ? plan.days.length : 0;
+                    const activeDays = plan.days ? plan.days.length : 0;
+                    return (
+                    <div key={index} className="space-y-6">
+                        <div className="flex items-center justify-between border-b border-border pb-2">
+                            <h2 className="text-2xl font-bold">{plan.planName || "Generated Plan"}</h2>
+                            <span className="text-sm text-muted-foreground">
+                                {new Date(plan.createdAt).toLocaleDateString()}
+                            </span>
                         </div>
-                        <div>
-                            <p className="text-sm font-semibold text-muted-foreground">{stat.label}</p>
-                            <h3 className="text-2xl font-bold text-foreground mt-1">{stat.value}</h3>
+                        {/* Stats Grid */}
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                        {[
+                            { label: "Current Level", value: plan.difficulty || "Beginner", icon: Trophy, color: "text-amber-500", bg: "bg-amber-500/10" },
+                            { label: "Active Days/Wk", value: activeDays, icon: Calendar, color: "text-blue-500", bg: "bg-blue-500/10" },
+                            { label: "Est. Total Workouts", value: totalWorkouts * 4, icon: Dumbbell, color: "text-emerald-500", bg: "bg-emerald-500/10" },
+                            { label: "Consistency Score", value: "92%", icon: TrendingUp, color: "text-primary", bg: "bg-primary/10" },
+                        ].map((stat, i) => (
+                            <motion.div
+                                key={i}
+                                initial={{ opacity: 0, scale: 0.95, y: 20 }}
+                                animate={{ opacity: 1, scale: 1, y: 0 }}
+                                transition={{ delay: i * 0.1 }}
+                                className="p-6 rounded-3xl bg-card border border-border flex items-center shadow-sm relative overflow-hidden"
+                            >
+                                <div className={`p-4 rounded-2xl ${stat.bg} mr-4`}>
+                                    <stat.icon className={`w-6 h-6 ${stat.color}`} />
+                                </div>
+                                <div>
+                                    <p className="text-sm font-semibold text-muted-foreground">{stat.label}</p>
+                                    <h3 className="text-2xl font-bold text-foreground mt-1">{stat.value}</h3>
+                                </div>
+                            </motion.div>
+                        ))}
                         </div>
-                    </motion.div>
-                ))}
-                </div>
+                    </div>
+                )})}
 
                 {/* Coming Soon Graphic Placeholder */}
                 <motion.div
@@ -202,7 +201,7 @@ export default function ProgressPage() {
                         </p>
                     </div>
                 </motion.div>
-            </>
+            </div>
         )}
       </div>
     </div>

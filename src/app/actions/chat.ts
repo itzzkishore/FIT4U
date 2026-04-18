@@ -20,28 +20,38 @@ export async function saveChat(chatId: string, title: string, messages: Message[
             return { error: "Unauthorized" };
         }
 
+        // Check if this chat already exists with a proper title
+        const { data: existing } = await supabase
+            .from("chats")
+            .select("title")
+            .eq("id", chatId)
+            .eq("user_id", session.user.id)
+            .single();
+
+        // Preserve an already-good AI-generated title — don't overwrite it
+        const finalTitle = (existing?.title && existing.title !== "New Fitness Chat")
+            ? existing.title
+            : title;
+
         const { data, error } = await supabase
             .from("chats")
             .upsert({
                 id: chatId,
                 user_id: session.user.id,
-                title: title,
-                messages: JSON.stringify(messages),
+                title: finalTitle,
+                messages: messages,
                 updated_at: new Date().toISOString()
-            }, {
-                onConflict: "id"
-            })
+            }, { onConflict: "id" })
             .select()
             .single();
 
         if (error) {
-            console.error("Supabase upsert error:", error);
+            console.error("Supabase upsert error:", JSON.stringify(error, null, 2));
             return { error: error.message };
         }
 
         return { success: true, chat: data };
     } catch (e: any) {
-        console.error("Save chat error:", e);
         return { error: e.message || "Unknown error" };
     }
 }
@@ -99,3 +109,46 @@ export async function getChatById(chatId: string) {
         return { error: e.message, chat: null };
     }
 }
+
+/**
+ * Deletes a chat session by ID (owner-only)
+ */
+export async function deleteChat(chatId: string) {
+    try {
+        const session = await auth();
+        if (!session?.user?.id) return { error: "Unauthorized" };
+
+        const { error } = await supabase
+            .from("chats")
+            .delete()
+            .eq("id", chatId)
+            .eq("user_id", session.user.id);
+
+        if (error) return { error: error.message };
+        return { success: true };
+    } catch (e: any) {
+        return { error: e.message };
+    }
+}
+
+/**
+ * Renames a chat session (owner-only)
+ */
+export async function renameChat(chatId: string, newTitle: string) {
+    try {
+        const session = await auth();
+        if (!session?.user?.id) return { error: "Unauthorized" };
+
+        const { error } = await supabase
+            .from("chats")
+            .update({ title: newTitle.trim() })
+            .eq("id", chatId)
+            .eq("user_id", session.user.id);
+
+        if (error) return { error: error.message };
+        return { success: true };
+    } catch (e: any) {
+        return { error: e.message };
+    }
+}
+

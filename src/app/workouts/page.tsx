@@ -2,7 +2,6 @@
 
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Sidebar } from "@/components/sidebar";
 import { Activity, Calendar, Clock, ChevronDown, CheckCircle2, PlayCircle, Dumbbell, AlertTriangle } from "lucide-react";
 import { fetchWorkoutPlan } from "@/app/actions/workout";
 import { useRouter } from "next/navigation";
@@ -58,13 +57,9 @@ export default function WorkoutsPage() {
     }, []);
 
     return (
-        <div className="flex h-[100dvh] overflow-hidden bg-background">
-            <div className="hidden md:flex h-full">
-                <Sidebar />
-            </div>
-
-            <main className="flex-1 overflow-y-auto px-4 py-8 pb-24 md:px-12 lg:px-24 md:pb-12">
-                {isLoading ? (
+        <div className="flex-1 overflow-y-auto px-4 py-8 pb-24 md:px-12 lg:px-24 md:pb-12 h-full w-full relative">
+            {isLoading ? (
+                // ... (rest of the content)
                     // LOADING STATE SKELETON
                     <div className="max-w-4xl mx-auto space-y-8 animate-pulse mt-4">
                         <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
@@ -241,7 +236,6 @@ export default function WorkoutsPage() {
                         </div>
                     </div>
                 )}
-            </main>
         </div>
     );
 }

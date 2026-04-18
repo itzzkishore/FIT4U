@@ -36,8 +36,8 @@ export function BottomInput({ input, handleInputChange, handleSubmit, isLoading,
     };
 
     return (
-        <div className="px-4 py-4 md:px-8 border-t border-border bg-background/80 backdrop-blur-md sticky bottom-[64px] md:bottom-0 z-10 w-full">
-            <div className="max-w-4xl mx-auto">
+        <div className="px-4 py-4 md:px-6 border-t border-border bg-background/80 backdrop-blur-md sticky bottom-[64px] md:bottom-0 z-10 w-full">
+            <div className="max-w-[850px] mx-auto">
                 <form
                     onSubmit={handleSubmit}
                     className="relative flex items-end gap-2 p-2 bg-card border border-border shadow-sm rounded-3xl overflow-hidden focus-within:ring-1 focus-within:ring-primary/50 transition-all duration-300"

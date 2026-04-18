@@ -20,6 +20,10 @@ export function ChatArea({ messages, isLoading, append }: ChatAreaProps) {
     const router = useRouter();
     const [isGenerating, setIsGenerating] = useState(false);
     const [generationError, setGenerationError] = useState<string | null>(null);
+    
+    // Workout extraction state
+    const [extractingId, setExtractingId] = useState<string | null>(null);
+    const [extractedId, setExtractedId] = useState<string | null>(null);
 
     // Auto-scroll to bottom
     useEffect(() => {
@@ -58,8 +62,30 @@ export function ChatArea({ messages, isLoading, append }: ChatAreaProps) {
         }
     };
 
+    const handleExtractWorkout = async (content: string, id: string) => {
+        setExtractingId(id);
+        try {
+            const res = await fetch("/api/extract-workout", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ text: content })
+            });
+            if (res.ok) {
+                setExtractedId(id);
+            } else {
+                console.error("Extraction returned non-200", await res.text());
+            }
+        } catch (error) {
+            console.error("Failed to extract workout", error);
+        } finally {
+            setExtractingId(null);
+        }
+    };
+
     return (
-        <div className="flex-1 overflow-y-auto px-4 py-6 md:px-8 space-y-6" ref={scrollRef}>
+        <div className="flex-1 overflow-y-auto py-6 space-y-6" ref={scrollRef}>
+            {/* Central container — always centered, never stretches full-width */}
+            <div className="max-w-[850px] mx-auto px-4 md:px-6 space-y-6">
             <AnimatePresence initial={false}>
                 {messages.length === 0 && (
                     <motion.div
@@ -135,9 +161,9 @@ export function ChatArea({ messages, isLoading, append }: ChatAreaProps) {
                     </motion.div>
                 )}
 
-                {messages.map((message) => (
+                {messages.map((message, index) => (
                     <motion.div
-                        key={message.id}
+                        key={message.id || `msg-${index}`}
                         initial={{ opacity: 0, scale: 0.95, y: 20 }}
                         animate={{ opacity: 1, scale: 1, y: 0 }}
                         className={`flex w-full ${message.role === "user" ? "justify-end" : "justify-start"
@@ -162,15 +188,52 @@ export function ChatArea({ messages, isLoading, append }: ChatAreaProps) {
                             <div
                                 className={`py-3 px-5 rounded-2xl shadow-sm leading-relaxed overflow-hidden ${message.role === "user"
                                     ? "bg-secondary text-foreground rounded-tr-sm"
-                                    : "bg-card border border-border text-card-foreground rounded-tl-sm prose prose-sm md:prose-base dark:prose-invert prose-p:leading-relaxed prose-pre:bg-secondary prose-pre:border prose-pre:border-border max-w-none"
+                                    : "bg-card border border-border text-card-foreground rounded-tl-sm max-w-none"
                                     }`}
                             >
                                 {message.role === "user" ? (
                                     <div className="whitespace-pre-wrap">{message.content}</div>
                                 ) : (
-                                    <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                                        {message.content}
-                                    </ReactMarkdown>
+                                    <div className="flex flex-col w-full">
+                                        <div className="prose prose-sm md:prose-base dark:prose-invert prose-p:leading-relaxed prose-pre:bg-secondary/50 prose-pre:border prose-pre:border-border prose-table:border-collapse prose-th:border prose-th:border-border prose-th:p-2 prose-td:border prose-td:border-border prose-td:p-2 max-w-none">
+                                            <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                                                {message.content}
+                                            </ReactMarkdown>
+                                        </div>
+                                        
+                                        {/* Auto-detect workouts: require specific structured signals */}
+                                        {(() => {
+                                            const c = message.content;
+                                            // Must contain sets×reps pattern OR multiple Day markers
+                                            const hasSetsReps = /\d+\s*[x×]\s*\d+/i.test(c); // e.g. 3x12, 3 x 12
+                                            const hasMultipleDays = (c.match(/\bday\s*\d+/gi) || []).length >= 2;
+                                            const hasRestPattern = /rest\s*[\d:]+\s*(s|sec|seconds?|min|minutes?)/i.test(c);
+                                            // Count how many core workout keywords appear
+                                            const keywords = ['sets', 'reps', 'exercise', 'warm.?up', 'cooldown', 'superset'];
+                                            const kwCount = keywords.filter(k => new RegExp(k, 'i').test(c)).length;
+                                            return (hasSetsReps || hasMultipleDays || hasRestPattern || kwCount >= 2);
+                                        })() && (
+                                            <div className="mt-4 flex justify-end block">
+                                                <button 
+                                                    onClick={() => handleExtractWorkout(message.content, message.id)} 
+                                                    disabled={extractingId === message.id || extractedId === message.id}
+                                                    className={`text-[11px] md:text-xs font-bold flex items-center px-3 py-1.5 rounded-lg transition-colors border ${
+                                                        extractedId === message.id 
+                                                            ? "bg-emerald-500/10 text-emerald-500 border-emerald-500/20" 
+                                                            : "bg-primary/10 text-primary border-primary/20 hover:bg-primary/20"
+                                                    }`}
+                                                >
+                                                    {extractingId === message.id ? (
+                                                        <><Loader2 className="w-3 h-3 mr-2 animate-spin" /> SAVING PLAN...</>
+                                                    ) : extractedId === message.id ? (
+                                                        <><Activity className="w-3 h-3 mr-2" /> PLAN SAVED TO DASHBOARD</>
+                                                    ) : (
+                                                        <><Dumbbell className="w-3 h-3 mr-2" /> SAVE AS WORKOUT PLAN</>
+                                                    )}
+                                                </button>
+                                            </div>
+                                        )}
+                                    </div>
                                 )}
                             </div>
                         </div>
@@ -198,6 +261,7 @@ export function ChatArea({ messages, isLoading, append }: ChatAreaProps) {
                     </motion.div>
                 )}
             </AnimatePresence>
+            </div> {/* end max-w-3xl centered wrapper */}
         </div>
     );
 }
