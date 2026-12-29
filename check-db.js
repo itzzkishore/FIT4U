@@ -1,52 +1,67 @@
-const { createClient } = require('@supabase/supabase-js');
-const fs = require('fs');
-const path = require('path');
+const { Pool } = require("pg");
+const fs = require("fs");
+const path = require("path");
 
-const envPath = path.join(process.cwd(), '.env.local');
-const envContent = fs.readFileSync(envPath, 'utf8');
-const env = {};
-envContent.split('\n').forEach(line => {
-    const [key, ...val] = line.split('=');
-    if (key && val.length > 0) env[key.trim()] = val.join('=').trim();
-});
-
-const supabase = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY);
-
-async function check() {
-    console.log("CHATS SCHEMA INVESTIGATION");
-    
-    // 1. Get a real user ID
-    const { data: profile } = await supabase.from('user_profiles').select('user_id').limit(1).single();
-    if (!profile) {
-        console.log("No profile found - manually checking users table");
-        const { data: users } = await supabase.from('users').select('id').limit(1).single();
-        if (!users) {
-            console.error("CRITICAL: No users found in database at all.");
-            return;
-        }
-        profile = { user_id: users.id };
+const envPath = path.join(process.cwd(), ".env.local");
+if (fs.existsSync(envPath)) {
+  const envContent = fs.readFileSync(envPath, "utf8");
+  envContent.split(/\r?\n/).forEach((line) => {
+    const idx = line.indexOf("=");
+    if (idx > 0 && !line.trim().startsWith("#")) {
+      const key = line.slice(0, idx).trim();
+      const val = line
+        .slice(idx + 1)
+        .trim()
+        .replace(/^["']|["']$/g, "");
+      if (key && val && !process.env[key]) {
+        process.env[key] = val;
+      }
     }
-    
-    const userId = profile.user_id;
-    console.log("Targeting User ID:", userId);
-
-    // 2. Perform a test insert with clear feedback
-    const testUuid = '00000000-0000-0000-0000-' + Date.now().toString().padEnd(12, '0').slice(-12);
-    console.log("Attempting Insert with ID:", testUuid);
-    
-    const { error } = await supabase.from('chats').insert({
-        id: testUuid,
-        user_id: userId,
-        title: 'Diagnostic Chat'
-    });
-
-    if (error) {
-        console.log("FAILED INSERT");
-        console.log("ERROR CODE:", error.code);
-        console.log("ERROR MESSAGE:", error.message);
-    } else {
-        console.log("SUCCESSFULLY SAVED TEST CHAT!");
-    }
+  });
 }
 
-check();
+if (!process.env.DATABASE_URL) {
+  console.error("Missing DATABASE_URL in .env.local");
+  process.exit(1);
+}
+
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  ssl: process.env.DATABASE_URL.includes("localhost")
+    ? false
+    : { rejectUnauthorized: false },
+});
+
+async function check() {
+  console.log("FIT4U NEON POSTGRES DIAGNOSTIC");
+  const { rows } = await pool.query(
+    `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name`
+  );
+  console.log("Public tables:", rows.map((r) => r.table_name).join(", ") || "(none)");
+
+  const expected = [
+    "users",
+    "accounts",
+    "sessions",
+    "verification_token",
+    "user_profiles",
+    "workout_plans",
+    "progress_logs",
+    "chats",
+  ];
+  const present = new Set(rows.map((r) => r.table_name));
+  const missing = expected.filter((t) => !present.has(t));
+  if (missing.length > 0) {
+    console.error("Missing tables:", missing.join(", "));
+    console.error("Run neon/schema.sql in your Neon SQL Editor first.");
+  } else {
+    console.log("SUCCESS: All expected FIT4U tables exist.");
+  }
+}
+
+check()
+  .catch((err) => {
+    console.error("Connection failed:", err.message);
+    process.exitCode = 1;
+  })
+  .finally(() => pool.end());

@@ -1,461 +1,485 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
-import { Dumbbell, ArrowRight, UserCircle, Activity, LogIn, AlertCircle, ShieldAlert } from "lucide-react";
+import { ArrowRight, ArrowLeft, LogIn, AlertCircle, ShieldCheck } from "lucide-react";
 import { signIn, useSession } from "next-auth/react";
-import { createClient } from "@supabase/supabase-js";
+import { hasUserProfile, saveUserProfile } from "@/app/actions/profile";
+import {
+  FITNESS_LEVELS,
+  FITNESS_GOALS,
+  EQUIPMENT_OPTIONS,
+  GENDERS,
+} from "@/lib/schemas";
+import { cn } from "@/lib/utils";
 
-// Client-side supabase instance for fetching the existing profile
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-);
+const TOTAL_STEPS = 4;
+const emptySubscribe = () => () => {};
 
 export default function OnboardingPage() {
-    const router = useRouter();
-    const { data: session, status } = useSession();
-    const [mounted, setMounted] = useState(false);
-    const [step, setStep] = useState(1);
-    const [isSubmitting, setIsSubmitting] = useState(false);
-    const [errorMsg, setErrorMsg] = useState("");
-    const [existingProfileWarning, setExistingProfileWarning] = useState(false);
-    const [formData, setFormData] = useState({
-        name: "",
-        age: "",
-        gender: "",
-        height: "",
-        weight: "",
-        fitnessLevel: "Beginner",
-        goals: [] as string[],
-        workoutDays: "3",
-        equipment: [] as string[],
-        injuries: "",
-    });
+  const router = useRouter();
+  const { data: session, status } = useSession();
+  const isClient = useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false
+  );
 
-    useEffect(() => {
-        setMounted(true);
-        const savedData = sessionStorage.getItem("fit4u_onboarding_data");
-        const savedStep = sessionStorage.getItem("fit4u_onboarding_step");
-        
-        if (savedData) {
-            try {
-                setFormData(JSON.parse(savedData));
-            } catch (e) {
-                console.error("Failed to parse saved form data", e);
-            }
-        }
-        if (savedStep) {
-            const stepNum = parseInt(savedStep, 10);
-            if (!isNaN(stepNum)) setStep(stepNum);
-        }
-    }, []);
+  const [step, setStep] = useState<number>(() => {
+    if (typeof window === "undefined") return 1;
+    const saved = sessionStorage.getItem("fit4u_onboarding_step");
+    const n = saved ? parseInt(saved, 10) : 1;
+    return !isNaN(n) && n >= 1 && n <= TOTAL_STEPS ? n : 1;
+  });
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState("");
+  const [existingProfile, setExistingProfile] = useState(false);
 
-    useEffect(() => {
-        async function checkExistingProfile() {
-            if (status === "authenticated" && session?.user?.id) {
-                try {
-                    const { data, error } = await supabase
-                        .from("user_profiles")
-                        .select("id")
-                        .eq("user_id", session.user.id)
-                        .single();
-                    
-                    if (data) {
-                        setExistingProfileWarning(true);
-                        sessionStorage.removeItem("fit4u_onboarding_data");
-                        sessionStorage.removeItem("fit4u_onboarding_step");
-                    }
-                } catch (err: any) {
-                    if (err.code !== "PGRST116") {
-                        console.error("Error checking existing profile", err);
-                    }
-                }
-            }
-        }
-        checkExistingProfile();
-    }, [status, session]);
+  interface OnboardingFormState {
+    name: string;
+    age: string;
+    gender: string;
+    height: string;
+    weight: string;
+    fitnessLevel: string;
+    goals: string[];
+    workoutDays: string;
+    equipment: string[];
+    injuries: string;
+  }
 
-    useEffect(() => {
-        if (mounted) {
-            sessionStorage.setItem("fit4u_onboarding_data", JSON.stringify(formData));
-            sessionStorage.setItem("fit4u_onboarding_step", step.toString());
-        }
-    }, [formData, step, mounted]);
-
-    const handleNext = () => {
-        setErrorMsg("");
-
-        let isValid = true;
-        let message = "";
-
-        switch (step) {
-            case 1:
-                if (!formData.name || !formData.age || !formData.gender) {
-                    isValid = false;
-                    message = "Please fill in all personal information fields.";
-                }
-                break;
-            case 2:
-                if (!formData.height || !formData.weight || !formData.fitnessLevel) {
-                    isValid = false;
-                    message = "Please fill in all body metrics and select a fitness level.";
-                }
-                break;
-            case 3:
-                if (formData.goals.length === 0) {
-                    isValid = false;
-                    message = "Please select at least one fitness goal.";
-                } else if (!formData.workoutDays || parseInt(formData.workoutDays) < 1 || parseInt(formData.workoutDays) > 7) {
-                    isValid = false;
-                    message = "Please enter a valid number of preferred workout days (1-7).";
-                }
-                break;
-        }
-
-        if (!isValid) {
-            setErrorMsg(message);
-            return;
-        }
-
-        setStep((s) => Math.min(s + 1, 4));
+  const [formData, setFormData] = useState<OnboardingFormState>(() => {
+    const defaults: OnboardingFormState = {
+      name: "",
+      age: "",
+      gender: "",
+      height: "",
+      weight: "",
+      fitnessLevel: "Beginner",
+      goals: [],
+      workoutDays: "3",
+      equipment: [],
+      injuries: "",
     };
-    const handleBack = () => setStep((s) => Math.max(s - 1, 1));
+    if (typeof window === "undefined") return defaults;
+    const savedData = sessionStorage.getItem("fit4u_onboarding_data");
+    if (!savedData) return defaults;
+    try {
+      return { ...defaults, ...(JSON.parse(savedData) as Partial<OnboardingFormState>) };
+    } catch {
+      return defaults;
+    }
+  });
 
-    const toggleArrayItem = (field: "goals" | "equipment", item: string) => {
-        setFormData((prev) => {
-            const array = prev[field];
-            if (array.includes(item)) {
-                return { ...prev, [field]: array.filter((i) => i !== item) };
-            } else {
-                return { ...prev, [field]: [...array, item] };
-            }
-        });
-    };
-
-    const handleSubmit = async (e: React.FormEvent) => {
-        e.preventDefault();
-        
-        if (step < 4) {
-            handleNext();
-            return;
+  useEffect(() => {
+    async function check() {
+      if (status === "authenticated" && session?.user?.id) {
+        const res = await hasUserProfile();
+        if (res.hasProfile) {
+          setExistingProfile(true);
+          sessionStorage.removeItem("fit4u_onboarding_data");
+          sessionStorage.removeItem("fit4u_onboarding_step");
         }
+      }
+    }
+    check();
+  }, [status, session]);
 
-        setIsSubmitting(true);
-        setErrorMsg("");
+  useEffect(() => {
+    sessionStorage.setItem("fit4u_onboarding_data", JSON.stringify(formData));
+    sessionStorage.setItem("fit4u_onboarding_step", step.toString());
+  }, [formData, step]);
 
-        try {
-            const { saveUserProfile } = await import('@/app/actions/profile');
-            const result = await saveUserProfile(formData);
+  const toggleItem = (field: "goals" | "equipment", item: string) => {
+    setFormData((prev) => ({
+      ...prev,
+      [field]: prev[field].includes(item)
+        ? prev[field].filter((i) => i !== item)
+        : [...prev[field], item],
+    }));
+  };
 
-            if (result?.error) {
-                setErrorMsg(result.error);
-                setIsSubmitting(false);
-            } else {
-                sessionStorage.removeItem("fit4u_onboarding_data");
-                sessionStorage.removeItem("fit4u_onboarding_step");
-                router.push("/");
-            }
-        } catch (err) {
-            console.error("Submission failed", err);
-            setErrorMsg("Failed to reach server. Are you logged in?");
-            setIsSubmitting(false);
-        }
-    };
+  const handleNext = () => {
+    setErrorMsg("");
+    if (step === 1 && (!formData.name.trim() || !formData.age || !formData.gender)) {
+      setErrorMsg("Please fill in your name, age, and gender.");
+      return;
+    }
+    if (step === 2 && (!formData.height || !formData.weight)) {
+      setErrorMsg("Please enter your height and weight.");
+      return;
+    }
+    if (step === 3) {
+      const days = parseInt(formData.workoutDays, 10);
+      if (formData.goals.length === 0) {
+        setErrorMsg("Select at least one fitness goal.");
+        return;
+      }
+      if (isNaN(days) || days < 1 || days > 7) {
+        setErrorMsg("Workout days must be between 1 and 7.");
+        return;
+      }
+    }
+    setStep((s) => Math.min(s + 1, TOTAL_STEPS));
+  };
 
-    const isLoginError = errorMsg.includes("Please Sign In");
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (step < TOTAL_STEPS) {
+      handleNext();
+      return;
+    }
 
-    if (!mounted) return null;
+    setIsSubmitting(true);
+    setErrorMsg("");
 
-    return (
-        <div className="min-h-[100dvh] flex flex-col md:flex-row bg-background">
-            <div className="hidden md:flex w-1/3 p-12 bg-card border-r border-border flex-col justify-between">
-                <div>
-                    <div className="flex items-center mb-12">
-                        <div className="bg-primary/20 p-3 rounded-2xl mr-4">
-                            <Dumbbell className="w-8 h-8 text-primary" />
-                        </div>
-                        <h1 className="text-3xl font-bold bg-gradient-to-br from-primary to-accent text-transparent bg-clip-text">
-                            FIT4U
-                        </h1>
-                    </div>
-                    <h2 className="text-4xl font-semibold mb-6 leading-tight">
-                        Let's build your <br />
-                        <span className="text-primary text-5xl">perfect</span> profile.
-                    </h2>
-                    <p className="text-muted-foreground text-lg leading-relaxed">
-                        The more details you provide, the better your AI coach can tailor your workout plans and dietary advice.
-                    </p>
-                </div>
+    const result = await saveUserProfile(formData);
+    if (result?.error) {
+      setErrorMsg(result.error);
+      setIsSubmitting(false);
+    } else {
+      sessionStorage.removeItem("fit4u_onboarding_data");
+      sessionStorage.removeItem("fit4u_onboarding_step");
+      router.push("/");
+    }
+  };
 
-                <div className="space-y-6">
-                    {[
-                        { num: 1, title: "Basic Info", icon: UserCircle },
-                        { num: 2, title: "Body Metrics", icon: Activity },
-                        { num: 3, title: "Fitness Goals", icon: Dumbbell },
-                        { num: 4, title: "Final Details", icon: ArrowRight },
-                    ].map((s) => (
-                        <div key={s.num} className={`flex items-center space-x-4 transition-opacity duration-300 ${step >= s.num ? "opacity-100" : "opacity-40"}`}>
-                            <div className={`w-10 h-10 rounded-full flex items-center justify-center font-bold ${step === s.num ? "bg-primary text-primary-foreground" : "bg-secondary text-secondary-foreground"}`}>
-                                <s.icon className="w-5 h-5" />
-                            </div>
-                            <span className={`text-lg font-medium ${step === s.num ? "text-foreground" : "text-muted-foreground"}`}>{s.title}</span>
-                        </div>
-                    ))}
-                </div>
+  const isLoginError = errorMsg.includes("Please Sign In");
+  const progressPct = (step / TOTAL_STEPS) * 100;
+
+  if (!isClient) {
+    return <div className="min-h-[100dvh] w-full bg-background" />;
+  }
+
+  return (
+    <div className="min-h-[100dvh] w-full overflow-y-auto bg-background flex flex-col">
+      {/* Minimal top progress bar */}
+      <div className="w-full h-1 bg-secondary">
+        <div
+          className="h-full bg-primary transition-all duration-300"
+          style={{ width: existingProfile ? "100%" : `${progressPct}%` }}
+        />
+      </div>
+
+      <div className="flex-1 flex flex-col items-center justify-center px-5 py-12">
+        <div className="w-full max-w-lg space-y-8">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-sm bg-primary inline-block" />
+              <span className="text-base font-bold tracking-tight font-[family-name:var(--font-heading)]">
+                FIT4U
+              </span>
             </div>
+            {!existingProfile && (
+              <span className="text-xs font-medium text-muted-foreground tabular-nums">
+                Step {step} of {TOTAL_STEPS}
+              </span>
+            )}
+          </div>
 
-            <div className="flex-1 flex flex-col justify-center px-6 py-12 md:px-24">
-                <motion.div
-                    key={existingProfileWarning ? "warning" : step}
-                    initial={{ opacity: 0, x: 20 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    exit={{ opacity: 0, x: -20 }}
-                    className="max-w-xl w-full mx-auto"
+          <motion.div
+            key={existingProfile ? "exists" : step}
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.2 }}
+            className="bg-card border border-border rounded-2xl p-6 md:p-8"
+          >
+            {existingProfile ? (
+              <div className="text-center space-y-5 py-4">
+                <div className="w-11 h-11 rounded-xl bg-primary text-primary-foreground flex items-center justify-center mx-auto">
+                  <ShieldCheck className="w-5 h-5" />
+                </div>
+                <div className="space-y-1.5">
+                  <h1 className="text-2xl font-bold">Profile already set up</h1>
+                  <p className="text-sm text-muted-foreground">
+                    Your existing FIT4U profile is active. You can update your details anytime in Settings.
+                  </p>
+                </div>
+                <button
+                  onClick={() => router.push("/")}
+                  className="w-full py-2.5 rounded-xl bg-primary text-primary-foreground text-sm font-semibold hover:brightness-95 transition-all"
                 >
-                    {existingProfileWarning ? (
-                        <div className="bg-card border border-border rounded-3xl p-10 text-center shadow-lg space-y-6">
-                            <div className="w-20 h-20 bg-primary/10 rounded-full flex items-center justify-center mx-auto mb-6">
-                                <ShieldAlert className="w-10 h-10 text-primary" />
-                            </div>
-                            <h2 className="text-3xl font-bold bg-gradient-to-br from-primary to-accent text-transparent bg-clip-text">Account Already Exists</h2>
-                            <p className="text-muted-foreground text-lg leading-relaxed">
-                                It looks like you've already set up a FIT4U profile with this Google account in the past! 
-                                We've safely preserved your original settings and aborted the new onboarding sequence to prevent your old data from being overwritten.
-                            </p>
-                            <button
-                                type="button"
-                                onClick={() => router.push("/")}
-                                className="w-full py-4 bg-primary text-primary-foreground font-bold rounded-2xl hover:bg-primary/90 hover:shadow-lg hover:shadow-primary/30 transition-all flex items-center justify-center mt-8"
-                            >
-                                Continue to Dashboard <ArrowRight className="w-5 h-5 ml-2" />
-                            </button>
+                  Continue to Coach
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleSubmit} className="space-y-6">
+                {step === 1 && (
+                  <div className="space-y-5">
+                    <div>
+                      <h1 className="text-2xl font-bold">Basic information</h1>
+                      <p className="text-sm text-muted-foreground mt-1">
+                        Helps personalize coaching tone and baseline targets.
+                      </p>
+                    </div>
+                    <div className="space-y-4">
+                      <div>
+                        <label className="block text-xs font-medium text-muted-foreground mb-1.5">
+                          Full name
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={formData.name}
+                          onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                          placeholder="Alex Morgan"
+                          className="w-full bg-background border border-border rounded-lg px-3.5 py-2.5 text-sm focus:outline-none focus:border-foreground/40"
+                        />
+                      </div>
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-xs font-medium text-muted-foreground mb-1.5">
+                            Age
+                          </label>
+                          <input
+                            type="number"
+                            min={13}
+                            max={100}
+                            required
+                            value={formData.age}
+                            onChange={(e) => setFormData({ ...formData, age: e.target.value })}
+                            placeholder="24"
+                            className="w-full bg-background border border-border rounded-lg px-3.5 py-2.5 text-sm tabular-nums focus:outline-none focus:border-foreground/40"
+                          />
                         </div>
-                    ) : (
-                    <form onSubmit={handleSubmit} className="space-y-8">
-                        {step === 1 && (
-                            <div className="space-y-6">
-                                <h3 className="text-3xl font-bold mb-8">Personal Information</h3>
-                                <div className="space-y-4">
-                                    <div>
-                                        <label className="block text-sm font-medium mb-2 text-muted-foreground">Full Name</label>
-                                        <input
-                                            type="text"
-                                            required
-                                            value={formData.name}
-                                            onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                                            className="w-full bg-secondary text-foreground p-4 rounded-xl border border-border focus:ring-2 focus:ring-primary focus:border-transparent outline-none transition-all"
-                                            placeholder="John Doe"
-                                        />
-                                    </div>
-                                    <div>
-                                        <label className="block text-sm font-medium mb-2 text-muted-foreground">Age</label>
-                                        <input
-                                            type="number"
-                                            required
-                                            value={formData.age}
-                                            onChange={(e) => setFormData({ ...formData, age: e.target.value })}
-                                            onKeyDown={(e) => ["e", "E", "+", "-", "."].includes(e.key) && e.preventDefault()}
-                                            className="w-full bg-secondary text-foreground p-4 rounded-xl border border-border focus:ring-2 focus:ring-primary focus:border-transparent outline-none transition-all"
-                                            placeholder="e.g. 28"
-                                        />
-                                    </div>
-                                    <div>
-                                        <label className="block text-sm font-medium mb-2 text-muted-foreground">Gender</label>
-                                        <select
-                                            value={formData.gender}
-                                            required
-                                            onChange={(e) => setFormData({ ...formData, gender: e.target.value })}
-                                            className="w-full bg-secondary text-foreground p-4 rounded-xl border border-border focus:ring-2 focus:ring-primary focus:border-transparent outline-none transition-all appearance-none"
-                                        >
-                                            <option value="" disabled>Select Gender</option>
-                                            <option value="Male">Male</option>
-                                            <option value="Female">Female</option>
-                                            <option value="Other">Other</option>
-                                        </select>
-                                    </div>
-                                </div>
-                            </div>
-                        )}
-
-                        {step === 2 && (
-                            <div className="space-y-6">
-                                <h3 className="text-3xl font-bold mb-8">Body Metrics & Level</h3>
-                                <div className="grid grid-cols-2 gap-4">
-                                    <div>
-                                        <label className="block text-sm font-medium mb-2 text-muted-foreground">Height (cm)</label>
-                                        <input
-                                            type="number"
-                                            required
-                                            value={formData.height}
-                                            onChange={(e) => setFormData({ ...formData, height: e.target.value })}
-                                            onKeyDown={(e) => ["e", "E", "+", "-", "."].includes(e.key) && e.preventDefault()}
-                                            className="w-full bg-secondary text-foreground p-4 rounded-xl border border-border focus:ring-2 focus:ring-primary outline-none"
-                                            placeholder="175"
-                                        />
-                                    </div>
-                                    <div>
-                                        <label className="block text-sm font-medium mb-2 text-muted-foreground">Weight (kg)</label>
-                                        <input
-                                            type="number"
-                                            required
-                                            value={formData.weight}
-                                            onChange={(e) => setFormData({ ...formData, weight: e.target.value })}
-                                            onKeyDown={(e) => ["e", "E", "+", "-", "."].includes(e.key) && e.preventDefault()}
-                                            className="w-full bg-secondary text-foreground p-4 rounded-xl border border-border focus:ring-2 focus:ring-primary outline-none"
-                                            placeholder="70"
-                                        />
-                                    </div>
-                                </div>
-
-                                <div className="pt-4">
-                                    <label className="block text-sm font-medium mb-4 text-muted-foreground">Current Fitness Level</label>
-                                    <div className="grid grid-cols-3 gap-4">
-                                        {["Beginner", "Intermediate", "Advanced"].map((level) => (
-                                            <button
-                                                key={level}
-                                                type="button"
-                                                onClick={() => setFormData({ ...formData, fitnessLevel: level })}
-                                                className={`p-4 rounded-xl border font-medium transition-all ${formData.fitnessLevel === level
-                                                        ? "border-primary bg-primary/10 text-primary"
-                                                        : "border-border bg-secondary text-muted-foreground hover:border-primary/50"
-                                                    }`}
-                                            >
-                                                {level}
-                                            </button>
-                                        ))}
-                                    </div>
-                                </div>
-                            </div>
-                        )}
-
-                        {step === 3 && (
-                            <div className="space-y-6">
-                                <h3 className="text-3xl font-bold mb-8">What are your goals?</h3>
-                                <div className="grid grid-cols-2 gap-4">
-                                    {["Lose Fat", "Build Muscle", "Gain Strength", "Endurance", "Mobility"].map((goal) => (
-                                        <button
-                                            key={goal}
-                                            type="button"
-                                            onClick={() => toggleArrayItem("goals", goal)}
-                                            className={`p-4 rounded-xl border text-left font-medium transition-all ${formData.goals.includes(goal)
-                                                    ? "border-accent bg-accent/10 text-accent"
-                                                    : "border-border bg-secondary text-muted-foreground hover:border-accent/50"
-                                                }`}
-                                        >
-                                            {goal}
-                                        </button>
-                                    ))}
-                                </div>
-                                
-                                <div className="pt-6 border-t border-border mt-6">
-                                    <label className="block text-sm font-medium mb-2 text-muted-foreground">Preferred Workout Days / Week</label>
-                                    <input
-                                        type="number"
-                                        min="1" max="7"
-                                        required
-                                        value={formData.workoutDays}
-                                        onChange={(e) => setFormData({ ...formData, workoutDays: e.target.value })}
-                                        onKeyDown={(e) => ["e", "E", "+", "-", "."].includes(e.key) && e.preventDefault()}
-                                        className="w-full bg-secondary text-foreground p-4 rounded-xl border border-border focus:ring-2 focus:ring-accent outline-none transition-all"
-                                        placeholder="e.g. 3"
-                                    />
-                                </div>
-                            </div>
-                        )}
-
-                        {step === 4 && (
-                            <div className="space-y-6">
-                                <h3 className="text-3xl font-bold mb-8">Final Details</h3>
-
-                                <div>
-                                    <label className="block text-sm font-medium mb-4 text-muted-foreground">Available Equipment</label>
-                                    <div className="flex flex-wrap gap-3">
-                                        {["Dumbbells", "Barbell", "Kettlebells", "Resistance Bands", "Machines", "No Equipment"].map((eq) => (
-                                            <button
-                                                key={eq}
-                                                type="button"
-                                                onClick={() => toggleArrayItem("equipment", eq)}
-                                                className={`px-4 py-2 rounded-full border text-sm font-medium transition-all ${formData.equipment.includes(eq)
-                                                        ? "border-primary bg-primary text-primary-foreground"
-                                                        : "border-border bg-secondary text-muted-foreground hover:border-primary/50"
-                                                    }`}
-                                            >
-                                                {eq}
-                                            </button>
-                                        ))}
-                                    </div>
-                                </div>
-
-                                <div className="pt-4">
-                                    <label className="block text-sm font-medium mb-2 text-muted-foreground">Any Injuries or Medical Conditions?</label>
-                                    <textarea
-                                        value={formData.injuries}
-                                        onChange={(e) => setFormData({ ...formData, injuries: e.target.value })}
-                                        rows={3}
-                                        className="w-full bg-secondary text-foreground p-4 rounded-xl border border-border focus:ring-2 focus:ring-primary outline-none transition-all resize-none"
-                                        placeholder="E.g., lower back pain, knee surgery in 2021... (Leave blank if none)"
-                                    />
-                                </div>
-                            </div>
-                        )}
-
-                        {/* Interactive Error Block */}
-                        {errorMsg && (
-                            <div className="p-4 bg-destructive/10 text-destructive border border-destructive/20 rounded-2xl flex flex-col sm:flex-row items-center justify-between">
-                                <div className="flex items-center space-x-3 mb-4 sm:mb-0">
-                                    <AlertCircle className="w-6 h-6 flex-shrink-0" />
-                                    <span className="font-medium">{errorMsg}</span>
-                                </div>
-                                {isLoginError && (
-                                    <button
-                                        type="button"
-                                        onClick={() => signIn("google")}
-                                        className="px-6 py-2 bg-destructive text-destructive-foreground font-bold rounded-xl hover:bg-destructive/90 transition-colors flex items-center whitespace-nowrap"
-                                    >
-                                        <LogIn className="w-4 h-4 mr-2" /> Sign In
-                                    </button>
-                                )}
-                            </div>
-                        )}
-
-                        <div className="flex justify-between pt-8 border-t border-border mt-8">
-                            {step > 1 ? (
-                                <button
-                                    type="button"
-                                    onClick={handleBack}
-                                    className="px-6 py-3 rounded-xl font-medium text-foreground bg-secondary hover:bg-secondary/80 transition-colors"
-                                    disabled={isSubmitting}
-                                >
-                                    Back
-                                </button>
-                            ) : (
-                                <div />
-                            )}
-
-                            {step < 4 ? (
-                                <button
-                                    type="button"
-                                    onClick={handleNext}
-                                    className="px-8 py-3 rounded-xl font-medium text-primary-foreground bg-primary hover:bg-primary/90 transition-colors flex items-center"
-                                >
-                                    Continue <ArrowRight className="w-5 h-5 ml-2" />
-                                </button>
-                            ) : (
-                                <button
-                                    type="submit"
-                                    disabled={isSubmitting}
-                                    className="px-8 py-3 rounded-xl font-medium text-primary-foreground bg-gradient-to-r from-primary to-accent hover:opacity-90 transition-opacity flex items-center shadow-lg shadow-primary/25 disabled:opacity-50"
-                                >
-                                    {isSubmitting ? "Saving Profile..." : "Complete Profile"}
-                                </button>
-                            )}
+                        <div>
+                          <label className="block text-xs font-medium text-muted-foreground mb-1.5">
+                            Gender
+                          </label>
+                          <select
+                            required
+                            value={formData.gender}
+                            onChange={(e) => setFormData({ ...formData, gender: e.target.value })}
+                            className="w-full bg-background border border-border rounded-lg px-3.5 py-2.5 text-sm focus:outline-none focus:border-foreground/40"
+                          >
+                            <option value="" disabled>
+                              Select
+                            </option>
+                            {GENDERS.map((g) => (
+                              <option key={g} value={g}>
+                                {g}
+                              </option>
+                            ))}
+                          </select>
                         </div>
-                    </form>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {step === 2 && (
+                  <div className="space-y-5">
+                    <div>
+                      <h1 className="text-2xl font-bold">Body metrics</h1>
+                      <p className="text-sm text-muted-foreground mt-1">
+                        Used to scale training volume and intensity.
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-medium text-muted-foreground mb-1.5">
+                          Height (cm)
+                        </label>
+                        <input
+                          type="number"
+                          min={50}
+                          max={260}
+                          required
+                          value={formData.height}
+                          onChange={(e) => setFormData({ ...formData, height: e.target.value })}
+                          placeholder="175"
+                          className="w-full bg-background border border-border rounded-lg px-3.5 py-2.5 text-sm tabular-nums focus:outline-none focus:border-foreground/40"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-muted-foreground mb-1.5">
+                          Weight (kg)
+                        </label>
+                        <input
+                          type="number"
+                          min={20}
+                          max={350}
+                          required
+                          value={formData.weight}
+                          onChange={(e) => setFormData({ ...formData, weight: e.target.value })}
+                          placeholder="72"
+                          className="w-full bg-background border border-border rounded-lg px-3.5 py-2.5 text-sm tabular-nums focus:outline-none focus:border-foreground/40"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-medium text-muted-foreground mb-2">
+                        Experience level
+                      </label>
+                      <div className="grid grid-cols-3 gap-2">
+                        {FITNESS_LEVELS.map((level) => (
+                          <button
+                            key={level}
+                            type="button"
+                            onClick={() => setFormData({ ...formData, fitnessLevel: level })}
+                            className={cn(
+                              "py-2.5 rounded-lg border text-xs font-semibold transition-colors",
+                              formData.fitnessLevel === level
+                                ? "bg-primary border-primary text-primary-foreground"
+                                : "bg-background border-border text-muted-foreground hover:text-foreground"
+                            )}
+                          >
+                            {level}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {step === 3 && (
+                  <div className="space-y-5">
+                    <div>
+                      <h1 className="text-2xl font-bold">Training goals</h1>
+                      <p className="text-sm text-muted-foreground mt-1">
+                        Choose one or more goals and your weekly schedule.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {FITNESS_GOALS.map((goal) => {
+                        const selected = formData.goals.includes(goal);
+                        return (
+                          <button
+                            key={goal}
+                            type="button"
+                            onClick={() => toggleItem("goals", goal)}
+                            className={cn(
+                              "px-3.5 py-2 rounded-lg border text-xs font-semibold transition-colors",
+                              selected
+                                ? "bg-primary border-primary text-primary-foreground"
+                                : "bg-background border-border text-muted-foreground hover:text-foreground"
+                            )}
+                          >
+                            {goal}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-medium text-muted-foreground mb-1.5">
+                        Workout days per week
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={7}
+                        required
+                        value={formData.workoutDays}
+                        onChange={(e) => setFormData({ ...formData, workoutDays: e.target.value })}
+                        className="w-28 bg-background border border-border rounded-lg px-3.5 py-2.5 text-sm tabular-nums focus:outline-none focus:border-foreground/40"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {step === 4 && (
+                  <div className="space-y-5">
+                    <div>
+                      <h1 className="text-2xl font-bold">Equipment & notes</h1>
+                      <p className="text-sm text-muted-foreground mt-1">
+                        So your plans never suggest gear you don&apos;t have.
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      {EQUIPMENT_OPTIONS.map((eq) => {
+                        const selected = formData.equipment.includes(eq);
+                        return (
+                          <button
+                            key={eq}
+                            type="button"
+                            onClick={() => toggleItem("equipment", eq)}
+                            className={cn(
+                              "px-3.5 py-2 rounded-lg border text-xs font-semibold transition-colors",
+                              selected
+                                ? "bg-primary border-primary text-primary-foreground"
+                                : "bg-background border-border text-muted-foreground hover:text-foreground"
+                            )}
+                          >
+                            {eq}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-medium text-muted-foreground mb-1.5">
+                        Injuries or limitations (optional)
+                      </label>
+                      <textarea
+                        rows={3}
+                        value={formData.injuries}
+                        onChange={(e) => setFormData({ ...formData, injuries: e.target.value })}
+                        placeholder="e.g. lower back sensitivity, recovering knee..."
+                        className="w-full bg-background border border-border rounded-lg px-3.5 py-2.5 text-sm resize-none focus:outline-none focus:border-foreground/40"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {errorMsg && (
+                  <div className="p-3 bg-destructive/10 border border-destructive/25 rounded-lg flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2 text-xs text-destructive">
+                      <AlertCircle className="w-4 h-4 shrink-0" />
+                      <span>{errorMsg}</span>
+                    </div>
+                    {isLoginError && (
+                      <button
+                        type="button"
+                        onClick={() => signIn("google")}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-destructive text-destructive-foreground text-xs font-semibold shrink-0"
+                      >
+                        <LogIn className="w-3.5 h-3.5" /> Sign in
+                      </button>
                     )}
-                </motion.div>
-            </div>
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between pt-4 border-t border-border">
+                  {step > 1 ? (
+                    <button
+                      type="button"
+                      onClick={() => setStep((s) => Math.max(s - 1, 1))}
+                      disabled={isSubmitting}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" /> Back
+                    </button>
+                  ) : (
+                    <div />
+                  )}
+
+                  {step < TOTAL_STEPS ? (
+                    <button
+                      type="button"
+                      onClick={handleNext}
+                      className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-lg bg-primary text-primary-foreground text-xs font-semibold hover:brightness-95 transition-all"
+                    >
+                      Continue <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  ) : (
+                    <button
+                      type="submit"
+                      disabled={isSubmitting}
+                      className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-lg bg-primary text-primary-foreground text-xs font-semibold hover:brightness-95 transition-all disabled:opacity-50"
+                    >
+                      {isSubmitting ? "Saving..." : "Complete profile"}
+                    </button>
+                  )}
+                </div>
+              </form>
+            )}
+          </motion.div>
         </div>
-    );
+      </div>
+    </div>
+  );
 }

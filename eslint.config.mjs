@@ -12,6 +12,9 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    "check-db.js",
+    "scripts/apply-schema.js",
+    "scripts/smoke-test-db.js",
   ]),
 ]);
 

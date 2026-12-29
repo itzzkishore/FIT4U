@@ -9,8 +9,8 @@ const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
 const outfit = Outfit({ subsets: ["latin"], variable: "--font-outfit" });
 
 export const metadata: Metadata = {
-  title: "FIT4U AI Coach",
-  description: "Your personalized AI fitness companion and trainer.",
+  title: "FIT4U — Personal Training Coach",
+  description: "Clean, personalized AI fitness coaching, structured workout plans, and progress tracking.",
 };
 
 export default function RootLayout({
@@ -20,12 +20,12 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" suppressHydrationWarning>
-      <body className={`${inter.variable} ${outfit.variable} font-sans antialiased min-h-screen bg-background text-foreground`}>
+      <body
+        className={`${inter.variable} ${outfit.variable} font-sans min-h-screen bg-background text-foreground`}
+      >
         <AuthProvider>
-          <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
-            <LayoutWrapper>
-              {children}
-            </LayoutWrapper>
+          <ThemeProvider attribute="class" defaultTheme="dark" enableSystem disableTransitionOnChange>
+            <LayoutWrapper>{children}</LayoutWrapper>
           </ThemeProvider>
         </AuthProvider>
       </body>

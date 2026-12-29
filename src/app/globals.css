@@ -5,7 +5,11 @@
 
 @custom-variant dark (&:is(.dark *));
 
-@theme {
+/* @theme inline lets Tailwind v4 resolve next/font runtime CSS variables (--font-inter, --font-outfit) */
+@theme inline {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-heading: var(--font-outfit), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+
   --color-border: hsl(var(--border));
   --color-input: hsl(var(--input));
   --color-ring: hsl(var(--ring));
@@ -33,143 +37,139 @@
   --color-popover: hsl(var(--popover));
   --color-popover-foreground: hsl(var(--popover-foreground));
 
+  --color-lime: #c8f135;
+  --color-lime-ink: #1a1f05;
+
   --radius-lg: var(--radius);
   --radius-md: calc(var(--radius) - 2px);
   --radius-sm: calc(var(--radius) - 4px);
-
-  --animate-accordion-down: accordion-down 0.2s ease-out;
-  --animate-accordion-up: accordion-up 0.2s ease-out;
-  --animate-pulse-slow: pulse-slow 3s cubic-bezier(0.4, 0, 0.6, 1) infinite;
-  --animate-float: float 3s ease-in-out infinite;
-
-  @keyframes accordion-down {
-    from {
-      height: 0;
-    }
-    to {
-      height: var(--radix-accordion-content-height);
-    }
-  }
-
-  @keyframes accordion-up {
-    from {
-      height: var(--radix-accordion-content-height);
-    }
-    to {
-      height: 0;
-    }
-  }
-
-  @keyframes pulse-slow {
-    0%, 100% {
-      opacity: 1;
-    }
-    50% {
-      opacity: 0.7;
-    }
-  }
-
-  @keyframes float {
-    0% {
-      transform: translateY(0px);
-    }
-    50% {
-      transform: translateY(-5px);
-    }
-    100% {
-      transform: translateY(0px);
-    }
-  }
-}
-
-/*
-  The default border color has changed to `currentColor` in Tailwind CSS v4,
-  so we've added these compatibility styles to make sure everything still
-  looks the same as it did with Tailwind CSS v3.
-
-  If we ever want to remove these styles, we need to add an explicit border
-  color utility to any element that depends on these defaults.
-*/
-@layer base {
-  *,
-  ::after,
-  ::before,
-  ::backdrop,
-  ::file-selector-button {
-    border-color: var(--color-gray-200, currentColor);
-  }
 }
 
 @layer base {
+  /* Editorial Athletic — Light Mode (crisp contrast borders & Signal Lime) */
   :root {
-    --background: 210 40% 98%; /* Very light cool gray */
-    --foreground: 222.2 47.4% 11.2%;
+    --background: 60 11% 96%;          /* #F7F7F5 */
+    --foreground: 60 5% 8%;            /* #151513 */
 
-    --card: 0 0% 100%; /* Pure white cards */
-    --card-foreground: 222.2 47.4% 11.2%;
+    --card: 0 0% 100%;                 /* #FFFFFF */
+    --card-foreground: 60 5% 8%;
 
     --popover: 0 0% 100%;
-    --popover-foreground: 222.2 47.4% 11.2%;
+    --popover-foreground: 60 5% 8%;
 
-    --primary: 217.2 91.2% 59.8%; /* Electric Blue */
-    --primary-foreground: 210 40% 98%;
+    --primary: 73 87% 58%;             /* #C8F135 */
+    --primary-foreground: 72 72% 7%;   /* #1A1F05 */
 
-    --secondary: 214.3 31.8% 91.4%; /* Slightly darker cool gray for UI elements */
-    --secondary-foreground: 222.2 47.4% 11.2%;
+    --secondary: 60 8% 90%;            /* #E7E7E2 */
+    --secondary-foreground: 60 5% 12%;
 
-    --accent: 142.1 76.2% 36.3%; /* Neon Green Tone */
-    --accent-foreground: 355.7 100% 97.3%;
+    --accent: 73 87% 58%;              /* #C8F135 */
+    --accent-foreground: 72 72% 7%;
 
-    --muted: 214.3 31.8% 91.4%;
-    --muted-foreground: 215.4 16.3% 46.9%;
+    --muted: 60 8% 91%;
+    --muted-foreground: 60 4% 34%;     /* #595953 — clearly legible */
 
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 210 40% 98%;
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 0 0% 98%;
 
-    --border: 214.3 31.8% 85%; /* Cooler, darker border for contrast */
-    --input: 214.3 31.8% 85%;
-    --ring: 217.2 91.2% 59.8%;
+    --border: 60 6% 78%;               /* #C9C9C3 — crisp visible outlines & table grids */
+    --input: 60 6% 74%;                /* #BFBFB8 */
+    --ring: 73 65% 40%;
 
-    --radius: 1rem;
+    --radius: 0.75rem;
   }
 
+  /* Editorial Athletic — Dark Mode (true charcoal, crisp hairline borders, Signal Lime) */
   .dark {
-    --background: 222.2 84% 4.9%; /* Dark Gray */
-    --foreground: 210 40% 98%;
+    --background: 60 4% 5%;            /* #0E0E0D */
+    --foreground: 60 11% 95%;          /* #F5F5F2 */
 
-    --card: 222.2 84% 6%;
-    --card-foreground: 210 40% 98%;
+    --card: 60 5% 8%;                  /* #161614 */
+    --card-foreground: 60 11% 95%;
 
-    --popover: 222.2 84% 4.9%;
-    --popover-foreground: 210 40% 98%;
+    --popover: 60 5% 10%;
+    --popover-foreground: 60 11% 95%;
 
-    --primary: 217.2 91.2% 59.8%; /* Electric Blue */
-    --primary-foreground: 222.2 47.4% 1.2%;
+    --primary: 73 87% 58%;             /* #C8F135 */
+    --primary-foreground: 72 72% 7%;   /* #1A1F05 */
 
-    --secondary: 217.2 32.6% 17.5%;
-    --secondary-foreground: 210 40% 98%;
+    --secondary: 60 4% 14%;            /* #242422 */
+    --secondary-foreground: 60 11% 95%;
 
-    --accent: 142.1 70.6% 45.3%; /* Neon Green Tone */
-    --accent-foreground: 144.9 80.4% 10%;
+    --accent: 73 87% 58%;              /* #C8F135 */
+    --accent-foreground: 72 72% 7%;
 
-    --muted: 217.2 32.6% 17.5%;
-    --muted-foreground: 215 20.2% 65.1%;
+    --muted: 60 4% 14%;
+    --muted-foreground: 60 4% 66%;     /* #AAAA A4 */
 
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 210 40% 98%;
+    --destructive: 0 62% 45%;
+    --destructive-foreground: 0 0% 98%;
 
-    --border: 217.2 32.6% 17.5%;
-    --input: 217.2 32.6% 17.5%;
-    --ring: 212.7 26.8% 83.9%;
+    --border: 60 4% 20%;               /* #343430 — crisp visible outlines */
+    --input: 60 4% 24%;
+    --ring: 73 87% 58%;
   }
 
   * {
     @apply border-border;
   }
+
+  html,
   body {
-    @apply bg-background text-foreground tracking-wide;
+    @apply bg-background text-foreground font-sans antialiased text-[15px];
   }
-  h1, h2, h3, h4, h5, h6 {
-    @apply tracking-tight;
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-family: var(--font-heading);
+    letter-spacing: -0.025em;
   }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Smooth shimmer skeleton for streaming response loading state */
+@keyframes fit4u-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.loading-shimmer {
+  background: linear-gradient(
+    90deg,
+    hsl(var(--secondary)) 25%,
+    hsl(var(--border) / 0.7) 50%,
+    hsl(var(--secondary)) 75%
+  );
+  background-size: 200% 100%;
+  animation: fit4u-shimmer 1.4s ease-in-out infinite;
+}
+
+/* Subtle custom scrollbar */
+.custom-scrollbar::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background: hsl(var(--border));
+  border-radius: 9999px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: hsl(var(--muted-foreground) / 0.5);
 }

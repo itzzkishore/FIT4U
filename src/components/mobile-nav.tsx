@@ -4,166 +4,169 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useSession } from "next-auth/react";
-import { createClient } from "@supabase/supabase-js";
 import { cn } from "@/lib/utils";
 import {
-    MessageSquarePlus,
-    User,
-    Activity,
-    LineChart,
-    Lightbulb,
-    Settings,
-    History,
-    X,
-    MessageSquare
+  MessageSquarePlus,
+  User,
+  Dumbbell,
+  LineChart,
+  Lightbulb,
+  Settings,
+  History,
+  X,
 } from "lucide-react";
-import { getUserChats } from "@/app/actions/chat";
-
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-);
+import { getUserChats, type ChatSummary } from "@/app/actions/chat";
+import { hasUserProfile } from "@/app/actions/profile";
 
 export function MobileNav() {
-    const pathname = usePathname();
-    const { data: session, status } = useSession();
-    const [hasProfile, setHasProfile] = React.useState<boolean>(false);
-    const [isCheckingProfile, setIsCheckingProfile] = React.useState<boolean>(true);
-    const [pastChats, setPastChats] = React.useState<{id: string, title: string, updated_at: string}[]>([]);
-    const [isHistoryOpen, setIsHistoryOpen] = React.useState(false);
+  const pathname = usePathname();
+  const { data: session, status } = useSession();
+  const [hasProfile, setHasProfile] = React.useState(false);
+  const [isCheckingProfile, setIsCheckingProfile] = React.useState(true);
+  const [pastChats, setPastChats] = React.useState<ChatSummary[]>([]);
+  const [isHistoryOpen, setIsHistoryOpen] = React.useState(false);
 
-    React.useEffect(() => {
-        async function checkProfile() {
-            if (status === "unauthenticated" || !session?.user?.id) {
-                setHasProfile(false);
-                setIsCheckingProfile(false);
-                return;
-            }
-            try {
-                const { data, error } = await supabase
-                    .from("user_profiles")
-                    .select("id")
-                    .eq("user_id", session.user.id)
-                    .single();
-                
-                if (error && error.code !== "PGRST116") throw error;
-                
-                setHasProfile(!!data);
-            } catch (err) {
-                console.error("Failed to check profile status:", err);
-                setHasProfile(false); 
-            } finally {
-                setIsCheckingProfile(false);
-            }
-        }
-        
-        async function fetchHistory() {
-            if (session?.user?.id) {
-                const { chats } = await getUserChats();
-                if (chats) setPastChats(chats);
-            }
-        }
-        
-        if (status !== "loading") {
-            checkProfile();
-            fetchHistory();
-        }
-    }, [session, status]);
+  React.useEffect(() => {
+    let active = true;
 
-    const allRoutes = [
-        { label: "New", icon: MessageSquarePlus, href: "/", color: "text-primary" },
-        // We will inject History conditionally later
-        { label: "Onboard", icon: User, href: "/onboarding", color: "text-zinc-500" },
-        { label: "Plans", icon: Activity, href: "/workouts", color: "text-zinc-500" },
-        { label: "Progress", icon: LineChart, href: "/progress", color: "text-zinc-500" },
-        { label: "Tips", icon: Lightbulb, href: "/tips", color: "text-accent" },
-    ];
+    async function syncData() {
+      if (status === "loading") return;
+      if (status === "unauthenticated" || !session?.user?.id) {
+        if (!active) return;
+        setHasProfile(false);
+        setIsCheckingProfile(false);
+        setPastChats([]);
+        return;
+      }
 
-    const routes = allRoutes.filter(route => {
-        if (route.label === "Onboard") {
-            return !isCheckingProfile && !hasProfile;
-        }
-        return true;
-    });
+      const [profileRes, chatsRes] = await Promise.all([
+        hasUserProfile(),
+        getUserChats(),
+      ]);
 
-    return (
-        <div className="md:hidden">
-            {/* Full Screen History Overlay */}
-            {isHistoryOpen && (
-                <div className="fixed inset-0 z-[60] bg-background/95 backdrop-blur-md flex flex-col p-4 animate-in fade-in zoom-in duration-200">
-                    <div className="flex justify-between items-center mb-6 mt-4">
-                        <h2 className="text-xl font-bold">Chat History</h2>
-                        <button onClick={() => setIsHistoryOpen(false)} className="p-2 bg-secondary rounded-full">
-                            <X className="w-5 h-5" />
-                        </button>
-                    </div>
-                    
-                    <div className="flex-1 overflow-y-auto space-y-2">
-                        {pastChats.length === 0 ? (
-                            <div className="text-center text-muted-foreground mt-10">No past conversations found.</div>
-                        ) : (
-                            pastChats.map((chat) => (
-                                <Link
-                                    key={chat.id}
-                                    href={`/chat/${chat.id}`}
-                                    onClick={() => setIsHistoryOpen(false)}
-                                    className={cn(
-                                        "flex items-center p-4 rounded-xl border border-border/50 transition-colors",
-                                        pathname === `/chat/${chat.id}` ? "bg-primary/10 border-primary/20" : "bg-card hover:bg-secondary/50"
-                                    )}
-                                >
-                                    <MessageSquare className={cn("w-5 h-5 mr-3", pathname === `/chat/${chat.id}` ? "text-primary" : "text-muted-foreground")} />
-                                    <div className="flex-1 truncate font-medium text-sm">{chat.title}</div>
-                                </Link>
-                            ))
-                        )}
-                    </div>
-                </div>
+      if (!active) return;
+      setHasProfile(profileRes.hasProfile);
+      setIsCheckingProfile(false);
+      setPastChats(chatsRes.chats || []);
+    }
+
+    syncData();
+    return () => {
+      active = false;
+    };
+  }, [session, status, pathname]);
+
+  const allRoutes = [
+    { label: "Coach", icon: MessageSquarePlus, href: "/" },
+    { label: "Onboard", icon: User, href: "/onboarding" },
+    { label: "Workouts", icon: Dumbbell, href: "/workouts" },
+    { label: "Progress", icon: LineChart, href: "/progress" },
+    { label: "Tips", icon: Lightbulb, href: "/tips" },
+  ];
+
+  const routes = allRoutes.filter((route) =>
+    route.label === "Onboard" ? !isCheckingProfile && !hasProfile : true
+  );
+
+  return (
+    <div className="md:hidden">
+      {isHistoryOpen && (
+        <div className="fixed inset-0 z-[60] bg-background flex flex-col p-4">
+          <div className="flex justify-between items-center pb-4 border-b border-border">
+            <h2 className="text-lg font-bold tracking-tight">History</h2>
+            <button
+              onClick={() => setIsHistoryOpen(false)}
+              className="p-2 bg-secondary rounded-lg text-foreground"
+              aria-label="Close history"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="flex-1 overflow-y-auto py-3 space-y-1.5 custom-scrollbar">
+            {pastChats.length === 0 ? (
+              <p className="text-center text-sm text-muted-foreground mt-10">
+                No past conversations yet.
+              </p>
+            ) : (
+              pastChats.map((chat) => (
+                <Link
+                  key={chat.id}
+                  href={`/chat/${chat.id}`}
+                  onClick={() => setIsHistoryOpen(false)}
+                  className={cn(
+                    "block px-3.5 py-3 rounded-xl border text-sm transition-colors",
+                    pathname === `/chat/${chat.id}`
+                      ? "bg-secondary border-primary/50 text-foreground font-medium"
+                      : "bg-card border-border text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  <span className="truncate block">{chat.title}</span>
+                </Link>
+              ))
             )}
-
-            <div className="fixed bottom-0 left-0 right-0 z-50 bg-background/80 backdrop-blur-md border-t border-border pb-safe">
-                <div className="flex items-center justify-around p-2">
-                    {routes.map((route) => {
-                        const isActive = pathname === route.href;
-                        return (
-                            <Link
-                                key={route.href}
-                                href={route.href}
-                                className={cn(
-                                    "flex flex-col items-center justify-center w-16 h-12 relative rounded-xl transition-all duration-200",
-                                    isActive ? "text-primary" : "text-muted-foreground hover:bg-secondary/50"
-                                )}
-                            >
-                                <route.icon className={cn("h-5 w-5 mb-1", isActive ? route.color : "opacity-80")} />
-                                <span className="text-[10px] font-medium leading-none">{route.label}</span>
-                            </Link>
-                        );
-                    })}
-                    
-                    {/* Inject History Button if there are past chats */}
-                    {session?.user && pastChats.length > 0 && (
-                        <button
-                            onClick={() => setIsHistoryOpen(true)}
-                            className="flex flex-col items-center justify-center w-16 h-12 relative rounded-xl transition-all duration-200 text-muted-foreground hover:bg-secondary/50"
-                        >
-                            <History className="h-5 w-5 mb-1 opacity-80" />
-                            <span className="text-[10px] font-medium leading-none">History</span>
-                        </button>
-                    )}
-
-                    {/* Settings is always at the end */}
-                    <Link
-                        href="/settings"
-                        className={cn(
-                            "flex flex-col items-center justify-center w-16 h-12 relative rounded-xl transition-all duration-200",
-                            pathname === "/settings" ? "text-primary" : "text-muted-foreground hover:bg-secondary/50"
-                        )}
-                    >
-                        <Settings className={cn("h-5 w-5 mb-1", pathname === "/settings" ? "text-primary" : "opacity-80")} />
-                        <span className="text-[10px] font-medium leading-none">Settings</span>
-                    </Link>
-                </div>
-            </div>
+          </div>
         </div>
-    );
+      )}
+
+      <nav className="fixed bottom-0 left-0 right-0 z-50 bg-background/95 backdrop-blur-sm border-t border-border h-[64px]">
+        <div className="flex items-center justify-around h-full px-1">
+          {routes.map((route) => {
+            const isActive =
+              route.href === "/"
+                ? pathname === "/"
+                : pathname.startsWith(route.href);
+            return (
+              <Link
+                key={route.href}
+                href={route.href}
+                className={cn(
+                  "flex flex-col items-center justify-center flex-1 h-full relative transition-colors",
+                  isActive ? "text-foreground" : "text-muted-foreground"
+                )}
+              >
+                {isActive && (
+                  <span className="absolute top-0 left-1/4 right-1/4 h-[2px] bg-primary rounded-full" />
+                )}
+                <route.icon className="h-4 w-4 mb-1" />
+                <span className="text-[10px] font-medium leading-none">
+                  {route.label}
+                </span>
+              </Link>
+            );
+          })}
+
+          {session?.user && pastChats.length > 0 && (
+            <button
+              onClick={() => setIsHistoryOpen(true)}
+              className="flex flex-col items-center justify-center flex-1 h-full text-muted-foreground"
+            >
+              <History className="h-4 w-4 mb-1" />
+              <span className="text-[10px] font-medium leading-none">
+                History
+              </span>
+            </button>
+          )}
+
+          <Link
+            href="/settings"
+            className={cn(
+              "flex flex-col items-center justify-center flex-1 h-full relative transition-colors",
+              pathname.startsWith("/settings")
+                ? "text-foreground"
+                : "text-muted-foreground"
+            )}
+          >
+            {pathname.startsWith("/settings") && (
+              <span className="absolute top-0 left-1/4 right-1/4 h-[2px] bg-primary rounded-full" />
+            )}
+            <Settings className="h-4 w-4 mb-1" />
+            <span className="text-[10px] font-medium leading-none">
+              Settings
+            </span>
+          </Link>
+        </div>
+      </nav>
+    </div>
+  );
 }

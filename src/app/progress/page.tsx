@@ -1,209 +1,296 @@
 "use client";
 
 import * as React from "react";
-import { useEffect, useState } from "react";
-import { motion } from "framer-motion";
-import { LineChart, Activity, TrendingUp, Calendar, Trophy, Dumbbell, Loader2, LogIn } from "lucide-react";
+import { useEffect, useState, useMemo } from "react";
+import { LogIn, ArrowUpRight, LineChart as LineChartIcon } from "lucide-react";
 import { useSession, signIn } from "next-auth/react";
 import { useRouter } from "next/navigation";
-import { createClient } from "@supabase/supabase-js";
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip,
+  CartesianGrid,
+} from "recharts";
+import {
+  fetchAllWorkoutPlans,
+  fetchProgressLogs,
+  type StoredWorkoutPlan,
+  type ProgressLogRecord,
+} from "@/app/actions/workout";
 
-// Client-side supabase instance for fetching the active plan stats
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-);
+function buildWeeklyChartData(logs: ProgressLogRecord[]) {
+  const days: { label: string; key: string; sessions: number; exercises: number }[] = [];
+  const now = new Date();
+
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(now);
+    d.setHours(0, 0, 0, 0);
+    d.setDate(d.getDate() - i);
+    const key = d.toISOString().slice(0, 10);
+    const label = d.toLocaleDateString(undefined, { weekday: "short" });
+    days.push({ label, key, sessions: 0, exercises: 0 });
+  }
+
+  for (const log of logs) {
+    const key = new Date(log.log_date).toISOString().slice(0, 10);
+    const bucket = days.find((d) => d.key === key);
+    if (bucket) {
+      bucket.sessions += 1;
+      bucket.exercises += log.completed_exercises.length;
+    }
+  }
+
+  return days;
+}
+
+function calculateStreak(logs: ProgressLogRecord[]): number {
+  if (logs.length === 0) return 0;
+  const uniqueDays = Array.from(
+    new Set(logs.map((l) => new Date(l.log_date).toISOString().slice(0, 10)))
+  ).sort((a, b) => (a > b ? -1 : 1));
+
+  let streak = 0;
+  const cursor = new Date();
+  cursor.setHours(0, 0, 0, 0);
+
+  for (const dayStr of uniqueDays) {
+    const expected = cursor.toISOString().slice(0, 10);
+    if (dayStr === expected) {
+      streak += 1;
+      cursor.setDate(cursor.getDate() - 1);
+    } else if (streak === 0) {
+      // Allow streak to start from yesterday if user hasn't logged yet today
+      cursor.setDate(cursor.getDate() - 1);
+      if (dayStr === cursor.toISOString().slice(0, 10)) {
+        streak += 1;
+        cursor.setDate(cursor.getDate() - 1);
+      } else {
+        break;
+      }
+    } else {
+      break;
+    }
+  }
+  return streak;
+}
 
 export default function ProgressPage() {
   const { data: session, status } = useSession();
   const router = useRouter();
-  
+
   const [isLoading, setIsLoading] = useState(true);
-  const [plans, setPlans] = useState<any[]>([]);
+  const [plans, setPlans] = useState<StoredWorkoutPlan[]>([]);
+  const [logs, setLogs] = useState<ProgressLogRecord[]>([]);
 
-  // Load High-Level Stats from the most recent Workout Plan
   useEffect(() => {
-    async function fetchStats() {
-      if (!session?.user?.id) return;
-
-      try {
-        const { data: dbPlans, error } = await supabase
-          .from("workout_plans")
-          .select("plan_content, created_at")
-          .eq("user_id", session.user.id)
-          .order("created_at", { ascending: false });
-
-        if (error) throw error;
-
-        if (dbPlans && dbPlans.length > 0) {
-            setPlans(dbPlans.map(p => ({
-                ...p.plan_content,
-                createdAt: p.created_at
-            })));
-        }
-      } catch (err) {
-        console.error("Failed to load progress stats:", err);
-      } finally {
+    async function load() {
+      if (status === "loading") return;
+      if (!session?.user?.id) {
         setIsLoading(false);
+        return;
       }
+
+      const [plansRes, logsRes] = await Promise.all([
+        fetchAllWorkoutPlans(),
+        fetchProgressLogs(),
+      ]);
+
+      setPlans(plansRes.plans || []);
+      setLogs(logsRes.logs || []);
+      setIsLoading(false);
     }
 
-    if (session?.user) {
-        fetchStats();
-    } else if (status === "unauthenticated") {
-        setIsLoading(false);
-    }
+    load();
   }, [session, status]);
+
+  const chartData = useMemo(() => buildWeeklyChartData(logs), [logs]);
+  const streakDays = useMemo(() => calculateStreak(logs), [logs]);
+  const totalExercisesLogged = useMemo(
+    () => logs.reduce((acc, log) => acc + log.completed_exercises.length, 0),
+    [logs]
+  );
 
   if (isLoading || status === "loading") {
     return (
-      <div className="flex-1 w-full p-4 md:p-8 pb-24 md:pb-8">
-        <div className="max-w-5xl mx-auto space-y-8 mt-4 animate-pulse">
-            <div className="flex flex-col space-y-4">
-                <div className="flex items-center space-x-4">
-                    <div className="w-14 h-14 bg-secondary rounded-2xl"></div>
-                    <div className="h-10 bg-secondary rounded-xl w-64"></div>
-                </div>
-                <div className="h-5 bg-secondary rounded-lg w-96 max-w-full"></div>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 pt-6">
-                <div className="h-32 bg-secondary rounded-3xl"></div>
-                <div className="h-32 bg-secondary rounded-3xl"></div>
-                <div className="h-32 bg-secondary rounded-3xl"></div>
-                <div className="h-32 bg-secondary rounded-3xl"></div>
-            </div>
-            <div className="w-full h-[400px] bg-secondary rounded-3xl mt-8"></div>
+      <div className="flex-1 overflow-y-auto px-4 py-8 md:px-10">
+        <div className="max-w-4xl mx-auto space-y-6 animate-pulse">
+          <div className="h-9 w-48 bg-secondary rounded-lg" />
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            {[1, 2, 3, 4].map((i) => (
+              <div key={i} className="h-24 bg-card border border-border rounded-xl" />
+            ))}
+          </div>
+          <div className="h-72 bg-card border border-border rounded-2xl" />
         </div>
       </div>
     );
   }
 
-  // Handle Unauthenticated State gracefully without redirect loops
   if (status === "unauthenticated") {
-      return (
-        <div className="flex-1 flex flex-col items-center justify-center p-8">
-             <div className="w-full max-w-md flex flex-col items-center justify-center p-12 bg-secondary/30 border border-border rounded-3xl mt-8 text-center">
-                <div className="w-20 h-20 bg-secondary rounded-full flex items-center justify-center mb-6">
-                    <LineChart className="w-10 h-10 text-muted-foreground" />
-                </div>
-                <h2 className="text-2xl font-bold mb-2">Sign In Required</h2>
-                <p className="text-muted-foreground mb-8">
-                    You must be logged in to view your progress metrics.
-                </p>
-                <button 
-                  onClick={() => signIn("google")}
-                  className="px-6 py-3 bg-primary text-primary-foreground font-bold rounded-xl hover:bg-primary/90 transition-colors flex items-center"
-                >
-                    <LogIn className="w-5 h-5 mr-3" /> Sign in with Google
-                </button>
-             </div>
-        </div>
-      );
+    return (
+      <div className="flex-1 flex flex-col items-center justify-center p-6 text-center space-y-4">
+        <LineChartIcon className="w-8 h-8 text-muted-foreground" />
+        <h2 className="text-2xl font-bold">Sign in to view progress</h2>
+        <p className="text-sm text-muted-foreground max-w-sm">
+          Log your completed workouts and track weekly training volume.
+        </p>
+        <button
+          onClick={() => signIn("google", { callbackUrl: "/progress" })}
+          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary text-primary-foreground text-sm font-semibold hover:brightness-95 transition-all"
+        >
+          <LogIn className="w-4 h-4" />
+          Sign in with Google
+        </button>
+      </div>
+    );
   }
 
+  const latestPlan = plans[0];
+
   return (
-    <div className="flex-1 overflow-y-auto w-full p-4 md:p-8 pb-24 md:pb-8 custom-scrollbar">
-      <div className="max-w-5xl mx-auto space-y-8 mt-4">
-        
-        {/* Header Section */}
-        <motion.div 
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="flex flex-col space-y-4"
-        >
-          <div className="flex items-center space-x-3 text-accent">
-            <div className="p-3 bg-accent/10 rounded-2xl border border-accent/20">
-              <LineChart className="w-8 h-8" />
-            </div>
-            <h1 className="text-4xl md:text-5xl font-extrabold tracking-tight">Progress Tracker</h1>
+    <div className="flex-1 overflow-y-auto px-5 py-8 pb-24 md:px-10 md:pb-12 custom-scrollbar">
+      <div className="max-w-5xl mx-auto space-y-8">
+        {/* Header */}
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-6 border-b border-border">
+          <div className="space-y-1.5">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+              Analytics
+            </p>
+            <h1 className="text-3xl md:text-4xl font-bold tracking-tight">
+              Progress
+            </h1>
           </div>
-          <p className="text-muted-foreground text-lg max-w-2xl">
-            Visualize your consistency and track your current program details.
-          </p>
-        </motion.div>
+          <button
+            onClick={() => router.push("/workouts")}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-card border border-border text-xs font-semibold text-foreground hover:border-foreground/30 transition-colors self-start sm:self-auto"
+          >
+            Open workout plan
+            <ArrowUpRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
 
-        {plans.length === 0 ? (
-             <div className="w-full flex flex-col items-center justify-center p-12 bg-secondary/30 border border-border rounded-3xl mt-8">
-                <div className="w-20 h-20 bg-secondary rounded-full flex items-center justify-center mb-6">
-                    <Activity className="w-10 h-10 text-muted-foreground" />
-                </div>
-                <h2 className="text-2xl font-bold mb-2">No Active Data</h2>
-                <p className="text-muted-foreground mb-6 text-center max-w-md">
-                    Generate your first live AI workout plan in the chat to start seeing your progress metrics here!
-                </p>
-                <button 
-                  onClick={() => router.push("/")}
-                  className="px-6 py-3 bg-primary text-primary-foreground font-bold rounded-xl hover:bg-primary/90 transition-colors"
-                >
-                    Go to Chat
-                </button>
-             </div>
-        ) : (
-            <div className="space-y-12">
-                {plans.map((plan, index) => {
-                    const totalWorkouts = plan.days ? plan.days.length : 0;
-                    const activeDays = plan.days ? plan.days.length : 0;
-                    return (
-                    <div key={index} className="space-y-6">
-                        <div className="flex items-center justify-between border-b border-border pb-2">
-                            <h2 className="text-2xl font-bold">{plan.planName || "Generated Plan"}</h2>
-                            <span className="text-sm text-muted-foreground">
-                                {new Date(plan.createdAt).toLocaleDateString()}
-                            </span>
-                        </div>
-                        {/* Stats Grid */}
-                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-                        {[
-                            { label: "Current Level", value: plan.difficulty || "Beginner", icon: Trophy, color: "text-amber-500", bg: "bg-amber-500/10" },
-                            { label: "Active Days/Wk", value: activeDays, icon: Calendar, color: "text-blue-500", bg: "bg-blue-500/10" },
-                            { label: "Est. Total Workouts", value: totalWorkouts * 4, icon: Dumbbell, color: "text-emerald-500", bg: "bg-emerald-500/10" },
-                            { label: "Consistency Score", value: "92%", icon: TrendingUp, color: "text-primary", bg: "bg-primary/10" },
-                        ].map((stat, i) => (
-                            <motion.div
-                                key={i}
-                                initial={{ opacity: 0, scale: 0.95, y: 20 }}
-                                animate={{ opacity: 1, scale: 1, y: 0 }}
-                                transition={{ delay: i * 0.1 }}
-                                className="p-6 rounded-3xl bg-card border border-border flex items-center shadow-sm relative overflow-hidden"
-                            >
-                                <div className={`p-4 rounded-2xl ${stat.bg} mr-4`}>
-                                    <stat.icon className={`w-6 h-6 ${stat.color}`} />
-                                </div>
-                                <div>
-                                    <p className="text-sm font-semibold text-muted-foreground">{stat.label}</p>
-                                    <h3 className="text-2xl font-bold text-foreground mt-1">{stat.value}</h3>
-                                </div>
-                            </motion.div>
-                        ))}
-                        </div>
-                    </div>
-                )})}
-
-                {/* Coming Soon Graphic Placeholder */}
-                <motion.div
-                    initial={{ opacity: 0, y: 20 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: 0.4 }}
-                    className="w-full h-[400px] mt-8 rounded-3xl bg-secondary/30 border border-border flex flex-col items-center justify-center relative overflow-hidden group"
-                >
-                    <div className="absolute inset-0 bg-gradient-to-br from-primary/5 to-accent/5 opacity-50 pointer-events-none" />
-                    
-                    {/* Faux Chart Lines for aesthetic */}
-                    <svg className="absolute w-full h-full opacity-20 pointer-events-none" viewBox="0 0 100 100" preserveAspectRatio="none">
-                        <path d="M0,80 Q25,70 50,40 T100,20" fill="none" stroke="currentColor" className="text-primary" strokeWidth="2" strokeDasharray="4 4" />
-                        <path d="M0,90 Q25,85 50,60 T100,30" fill="none" stroke="currentColor" className="text-accent" strokeWidth="2" />
-                    </svg>
-
-                    <div className="z-10 text-center p-8 bg-card/80 backdrop-blur-md rounded-2xl border border-border shadow-lg">
-                        <h3 className="text-2xl font-bold mb-2">Weight & Lift Tracking</h3>
-                        <p className="text-muted-foreground max-w-sm">
-                            Detailed visual charts and PR logging are coming in the next iteration of FIT4U! Your plans are already logging under the hood.
-                        </p>
-                    </div>
-                </motion.div>
+        {/* KPI Row */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          {[
+            { label: "Sessions logged", value: logs.length },
+            { label: "Current streak", value: `${streakDays}d` },
+            { label: "Exercises completed", value: totalExercisesLogged },
+            {
+              label: "Active plan days",
+              value: latestPlan ? `${latestPlan.days.length}/wk` : "—",
+            },
+          ].map((stat) => (
+            <div
+              key={stat.label}
+              className="p-4 rounded-xl bg-card border border-border space-y-1"
+            >
+              <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                {stat.label}
+              </p>
+              <p className="text-2xl font-bold text-foreground tabular-nums">
+                {stat.value}
+              </p>
             </div>
-        )}
+          ))}
+        </div>
+
+        {/* Weekly Activity Chart */}
+        <div className="p-5 md:p-6 rounded-2xl bg-card border border-border space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-base font-bold text-foreground">
+                Last 7 days
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                Completed exercises per day
+              </p>
+            </div>
+          </div>
+
+          <div className="h-[260px] w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={chartData} margin={{ top: 8, right: 8, left: -24, bottom: 0 }}>
+                <CartesianGrid
+                  strokeDasharray="3 3"
+                  vertical={false}
+                  stroke="hsl(var(--border))"
+                />
+                <XAxis
+                  dataKey="label"
+                  axisLine={false}
+                  tickLine={false}
+                  tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }}
+                />
+                <YAxis
+                  allowDecimals={false}
+                  axisLine={false}
+                  tickLine={false}
+                  tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }}
+                />
+                <Tooltip
+                  cursor={{ fill: "hsl(var(--secondary))", opacity: 0.6 }}
+                  contentStyle={{
+                    backgroundColor: "hsl(var(--popover))",
+                    borderColor: "hsl(var(--border))",
+                    borderRadius: "10px",
+                    fontSize: "12px",
+                    color: "hsl(var(--foreground))",
+                  }}
+                />
+                <Bar
+                  dataKey="exercises"
+                  name="Exercises"
+                  fill="#c8f135"
+                  radius={[6, 6, 0, 0]}
+                  maxBarSize={42}
+                />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        {/* Recent Logs */}
+        <div className="space-y-3">
+          <h2 className="text-base font-bold text-foreground">Recent sessions</h2>
+          {logs.length === 0 ? (
+            <div className="p-8 rounded-2xl bg-card border border-border border-dashed text-center space-y-2">
+              <p className="text-sm font-medium text-foreground">
+                No workouts logged yet
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Go to Workouts and click &ldquo;Mark day complete&rdquo; after a session to start building your streak.
+              </p>
+            </div>
+          ) : (
+            <div className="bg-card border border-border rounded-2xl divide-y divide-border overflow-hidden">
+              {logs.slice(0, 8).map((log) => (
+                <div
+                  key={log.id}
+                  className="px-5 py-3.5 flex items-center justify-between gap-4"
+                >
+                  <div>
+                    <p className="text-sm font-semibold text-foreground">
+                      Day {log.day_number ?? "—"} Session
+                    </p>
+                    <p className="text-xs text-muted-foreground tabular-nums">
+                      {log.completed_exercises.length} exercises completed
+                    </p>
+                  </div>
+                  <span className="text-xs text-muted-foreground tabular-nums">
+                    {new Date(log.log_date).toLocaleDateString(undefined, {
+                      month: "short",
+                      day: "numeric",
+                    })}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
     </div>
-  )
+  );
 }

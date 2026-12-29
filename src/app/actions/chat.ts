@@ -1,154 +1,206 @@
 "use server";
 
 import { auth } from "@/auth";
-import { createClient } from "@supabase/supabase-js";
-import { type Message } from "@ai-sdk/react";
+import { query } from "@/lib/db";
+import { RenameChatSchema, UuidSchema } from "@/lib/schemas";
 
-// Initialize Supabase admin client (Server-Only)
-const supabase = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!
-);
+export interface StoredChatMessage {
+  id: string;
+  role: "user" | "assistant" | "system";
+  content: string;
+}
 
-/**
- * Saves or updates a chat session in the database.
- */
-export async function saveChat(chatId: string, title: string, messages: Message[]) {
-    try {
-        const session = await auth();
-        if (!session?.user?.id) {
-            return { error: "Unauthorized" };
-        }
-
-        // Check if this chat already exists with a proper title
-        const { data: existing } = await supabase
-            .from("chats")
-            .select("title")
-            .eq("id", chatId)
-            .eq("user_id", session.user.id)
-            .single();
-
-        // Preserve an already-good AI-generated title — don't overwrite it
-        const finalTitle = (existing?.title && existing.title !== "New Fitness Chat")
-            ? existing.title
-            : title;
-
-        const { data, error } = await supabase
-            .from("chats")
-            .upsert({
-                id: chatId,
-                user_id: session.user.id,
-                title: finalTitle,
-                messages: messages,
-                updated_at: new Date().toISOString()
-            }, { onConflict: "id" })
-            .select()
-            .single();
-
-        if (error) {
-            console.error("Supabase upsert error:", JSON.stringify(error, null, 2));
-            return { error: error.message };
-        }
-
-        return { success: true, chat: data };
-    } catch (e: any) {
-        return { error: e.message || "Unknown error" };
-    }
+export interface ChatSummary {
+  id: string;
+  title: string;
+  updated_at: string;
 }
 
 /**
- * Fetches all chats for the currently logged in user
+ * Saves or updates a chat session in PostgreSQL.
+ * Verifies ownership globally before upserting to prevent cross-user ID overwrites.
  */
-export async function getUserChats() {
-    try {
-        const session = await auth();
-        if (!session?.user?.id) {
-            return { error: "Unauthorized", chats: [] };
-        }
-
-        const { data, error } = await supabase
-            .from("chats")
-            .select("id, title, updated_at")
-            .eq("user_id", session.user.id)
-            .order("updated_at", { ascending: false });
-
-        if (error) {
-            return { error: error.message, chats: [] };
-        }
-
-        return { chats: data || [] };
-    } catch (e: any) {
-        return { error: e.message, chats: [] };
+export async function saveChat(
+  chatId: string,
+  title: string,
+  messages: StoredChatMessage[]
+) {
+  try {
+    const session = await auth();
+    if (!session?.user?.id) {
+      return { error: "Unauthorized" };
     }
+
+    const parsedId = UuidSchema.safeParse(chatId);
+    if (!parsedId.success) {
+      return { error: "Invalid chat ID." };
+    }
+
+    const existingRes = await query<{ user_id: string; title: string }>(
+      `SELECT user_id, title FROM chats WHERE id = $1 LIMIT 1`,
+      [parsedId.data]
+    );
+    const existing = existingRes.rows[0];
+
+    if (existing && existing.user_id !== session.user.id) {
+      return { error: "Forbidden" };
+    }
+
+    const finalTitle =
+      existing?.title && existing.title !== "New Fitness Chat"
+        ? existing.title
+        : title.trim().slice(0, 80) || "New Fitness Chat";
+
+    const { rows } = await query<ChatSummary>(
+      `INSERT INTO chats (id, user_id, title, messages, updated_at)
+       VALUES ($1, $2, $3, $4::jsonb, now())
+       ON CONFLICT (id) DO UPDATE SET
+         title = EXCLUDED.title,
+         messages = EXCLUDED.messages,
+         updated_at = now()
+       WHERE chats.user_id = EXCLUDED.user_id
+       RETURNING id, title, updated_at`,
+      [parsedId.data, session.user.id, finalTitle, JSON.stringify(messages)]
+    );
+
+    return { success: true, chat: rows[0] };
+  } catch (err) {
+    console.error("saveChat error:", err);
+    return { error: "Failed to save chat." };
+  }
 }
 
 /**
- * Fetches a specific chat by ID
+ * Fetches all chats for the currently logged in user.
+ */
+export async function getUserChats(): Promise<{
+  chats: ChatSummary[];
+  error?: string;
+}> {
+  try {
+    const session = await auth();
+    if (!session?.user?.id) {
+      return { error: "Unauthorized", chats: [] };
+    }
+
+    const { rows } = await query<{
+      id: string;
+      title: string;
+      updated_at: Date | string;
+    }>(
+      `SELECT id, title, updated_at
+       FROM chats
+       WHERE user_id = $1
+       ORDER BY updated_at DESC`,
+      [session.user.id]
+    );
+
+    const chats: ChatSummary[] = rows.map((r) => ({
+      id: r.id,
+      title: r.title,
+      updated_at:
+        r.updated_at instanceof Date ? r.updated_at.toISOString() : r.updated_at,
+    }));
+
+    return { chats };
+  } catch (err) {
+    console.error("getUserChats error:", err);
+    return { error: "Failed to load chats.", chats: [] };
+  }
+}
+
+/**
+ * Fetches a specific chat by ID (owner-only).
  */
 export async function getChatById(chatId: string) {
-    try {
-        const session = await auth();
-        if (!session?.user?.id) {
-            return { error: "Unauthorized", chat: null };
-        }
-
-        const { data, error } = await supabase
-            .from("chats")
-            .select("*")
-            .eq("id", chatId)
-            .eq("user_id", session.user.id)
-            .single();
-
-        if (error) {
-            return { error: error.message, chat: null };
-        }
-
-        // Supabase returns the JSONB as an object/array, we just need to ensure it matches Message[] structure
-        return { chat: data };
-    } catch (e: any) {
-        return { error: e.message, chat: null };
+  try {
+    const session = await auth();
+    if (!session?.user?.id) {
+      return { error: "Unauthorized", chat: null };
     }
+
+    const parsedId = UuidSchema.safeParse(chatId);
+    if (!parsedId.success) {
+      return { error: "Invalid chat ID.", chat: null };
+    }
+
+    const { rows } = await query<{
+      id: string;
+      title: string;
+      messages: StoredChatMessage[];
+      updated_at: Date | string;
+    }>(
+      `SELECT id, title, messages, updated_at
+       FROM chats
+       WHERE id = $1 AND user_id = $2
+       LIMIT 1`,
+      [parsedId.data, session.user.id]
+    );
+
+    const row = rows[0];
+    if (!row) {
+      return { error: "Chat not found.", chat: null };
+    }
+
+    return {
+      chat: {
+        ...row,
+        updated_at:
+          row.updated_at instanceof Date
+            ? row.updated_at.toISOString()
+            : row.updated_at,
+      },
+    };
+  } catch (err) {
+    console.error("getChatById error:", err);
+    return { error: "Failed to load chat.", chat: null };
+  }
 }
 
 /**
- * Deletes a chat session by ID (owner-only)
+ * Deletes a chat session by ID (owner-only).
  */
 export async function deleteChat(chatId: string) {
-    try {
-        const session = await auth();
-        if (!session?.user?.id) return { error: "Unauthorized" };
+  try {
+    const session = await auth();
+    if (!session?.user?.id) return { error: "Unauthorized" };
 
-        const { error } = await supabase
-            .from("chats")
-            .delete()
-            .eq("id", chatId)
-            .eq("user_id", session.user.id);
+    const parsedId = UuidSchema.safeParse(chatId);
+    if (!parsedId.success) return { error: "Invalid chat ID." };
 
-        if (error) return { error: error.message };
-        return { success: true };
-    } catch (e: any) {
-        return { error: e.message };
-    }
+    await query(`DELETE FROM chats WHERE id = $1 AND user_id = $2`, [
+      parsedId.data,
+      session.user.id,
+    ]);
+
+    return { success: true };
+  } catch (err) {
+    console.error("deleteChat error:", err);
+    return { error: "Failed to delete chat." };
+  }
 }
 
 /**
- * Renames a chat session (owner-only)
+ * Renames a chat session (owner-only).
  */
 export async function renameChat(chatId: string, newTitle: string) {
-    try {
-        const session = await auth();
-        if (!session?.user?.id) return { error: "Unauthorized" };
+  try {
+    const session = await auth();
+    if (!session?.user?.id) return { error: "Unauthorized" };
 
-        const { error } = await supabase
-            .from("chats")
-            .update({ title: newTitle.trim() })
-            .eq("id", chatId)
-            .eq("user_id", session.user.id);
-
-        if (error) return { error: error.message };
-        return { success: true };
-    } catch (e: any) {
-        return { error: e.message };
+    const parsed = RenameChatSchema.safeParse({ chatId, newTitle });
+    if (!parsed.success) {
+      return { error: parsed.error.issues[0]?.message || "Invalid title." };
     }
-}
 
+    await query(
+      `UPDATE chats SET title = $1, updated_at = now() WHERE id = $2 AND user_id = $3`,
+      [parsed.data.newTitle, parsed.data.chatId, session.user.id]
+    );
+
+    return { success: true };
+  } catch (err) {
+    console.error("renameChat error:", err);
+    return { error: "Failed to rename chat." };
+  }
+}

@@ -1,24 +1,26 @@
 import NextAuth from "next-auth";
 import GoogleProvider from "next-auth/providers/google";
-import { SupabaseAdapter } from "@auth/supabase-adapter";
+import PostgresAdapter from "@auth/pg-adapter";
+import { getPool } from "@/lib/db";
+
+const googleClientId = process.env.GOOGLE_CLIENT_ID;
+const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET;
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
-    providers: [
-        GoogleProvider({
-            clientId: process.env.GOOGLE_CLIENT_ID || "placeholder",
-            clientSecret: process.env.GOOGLE_CLIENT_SECRET || "placeholder",
-        }),
-    ],
-    adapter: SupabaseAdapter({
-        url: process.env.NEXT_PUBLIC_SUPABASE_URL || "https://placeholder.supabase.co",
-        secret: process.env.SUPABASE_SERVICE_ROLE_KEY || "placeholder",
+  trustHost: true,
+  providers: [
+    GoogleProvider({
+      clientId: googleClientId ?? "",
+      clientSecret: googleClientSecret ?? "",
     }),
-    callbacks: {
-        session: async ({ session, user }) => {
-            if (session?.user) {
-                session.user.id = user.id;
-            }
-            return session;
-        },
+  ],
+  adapter: process.env.DATABASE_URL ? PostgresAdapter(getPool()) : undefined,
+  callbacks: {
+    session: async ({ session, user }) => {
+      if (session?.user && user?.id) {
+        session.user.id = user.id;
+      }
+      return session;
     },
+  },
 });
