@@ -10,6 +10,7 @@
   <strong>A full-stack, streaming AI personal fitness coach that delivers profile-aware coaching, generates structured weekly workout plans, and tracks training streaks on Neon PostgreSQL.</strong>
 </p>
 
+[![Live Demo](https://img.shields.io/badge/Live_Demo-fit4u--ai.vercel.app-C8F135?style=for-the-badge&labelColor=1A1F05&logo=vercel&logoColor=C8F135)](https://fit4u-ai.vercel.app/)
 [![Next.js](https://img.shields.io/badge/Next.js-16.1-000000?style=for-the-badge&logo=nextdotjs&logoColor=white)](https://nextjs.org/)
 [![React](https://img.shields.io/badge/React-19-20232A?style=for-the-badge&logo=react&logoColor=61DAFB)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
@@ -20,6 +21,7 @@
 [![License](https://img.shields.io/badge/License-MIT-C8F135?style=for-the-badge&labelColor=1A1F05)](./README.md#-contributing--license)
 
 <p>
+  <a href="https://fit4u-ai.vercel.app/"><strong>Live Demo</strong></a> •
   <a href="#-key-features">Features</a> •
   <a href="#-screenshots">Screenshots</a> •
   <a href="#-system-architecture">Architecture</a> •
